@@ -1,0 +1,55 @@
+
+studies/results/ls2/coarse_graining_16384/
+*.nc
+
+*.json
+
+*.h5
+*.png
+# Python-generated files
+__pycache__/
+*.py[oc]
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.ipynb_checkpoints/
+.DS_Store
+build/
+dist/
+wheels/
+*.egg-info
+.mypy_cache/
+
+# Virtual environments
+.venv/
+
+# Local tooling
+.python-version
+
+# LaTeX build outputs
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.pdf
+*.run.xml
+*.synctex.gz
+*.toc
+
+# Study and notebook scratch outputs
+tmp/
+# Generated sampler outputs, figures, and campaign summaries stay outside Git.
+studies/results/
+studies/results/ollie_tdi/coarse_graining_lisa/ozstar_export_*.tar.gz
+# Retired VI warm-start experiment; the implementation and benchmark are removed.
+studies/results/ollie_tdi/vi_benchmark/
+
+
+out_tests/
+*.npz

@@ -72,7 +72,7 @@ Run the focused tests before changing the inference code:
 
 ```bash
 PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" -m pytest -q \
-  sgal_fit/test_model.py sgal_fit/test_demo_m0.py sgal_fit/test_demo_m2.py
+  sgal_fit/test_model.py sgal_fit/test_demo_m0.py
 ```
 
 Compile-check the study scripts:
@@ -188,9 +188,8 @@ PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
   --instrument-template sgal_fit/results/instrument_template_calibration/seed20260725_template_64_smooth.npz \
   --output sgal_fit/results/posterior_time_domain_m0_m1_surface_template_ci.png
 
-python3 /Users/avi/.codex/plugins/cache/openai-bundled/latex/0.2.4/scripts/compile_latex.py \
-  /Users/avi/Documents/projects/wdm_psd/sgal_fit/docs/sgal_method.tex \
-  --output-directory /Users/avi/Documents/projects/wdm_psd/sgal_fit/build
+mkdir -p sgal_fit/build
+tectonic --outdir sgal_fit/build sgal_fit/docs/sgal_method.tex
 ```
 
 ## Important interpretation notes
@@ -220,4 +219,15 @@ python3 /Users/avi/.codex/plugins/cache/openai-bundled/latex/0.2.4/scripts/compi
   pinned TVPsplinePSD history and units/calibration conventions.
 * [`docs/INVESTIGATION_PLAN.md`](docs/INVESTIGATION_PLAN.md): broader study ladder and
   original design context.
+
+## Results and provenance
+
+`results/` is generated output, not source code. Large archives and figures are
+ignored by Git; regenerate them with the commands above. Never combine a data
+archive, calibration template, and posterior directory from different seeds:
+the archive records the WDM grid and calibration array used by all three.
+
+`demo_m1.py` and `robustness_study.py` are retained coefficient-domain studies
+used by tests and by the historical robustness notes. The active time-domain
+inference entry point is `posterior_time_domain.py`.
 # testing_sgal_wdm_fit

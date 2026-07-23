@@ -1,0 +1,345 @@
+\documentclass[11pt]{article}
+
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+
+\newcommand{\Snoise}{S_{\mathrm{noise}}}
+\newcommand{\Sgal}{S_{\mathrm{gal}}}
+\newcommand{\Stot}{S_{\mathrm{tot}}}
+\newcommand{\Normal}{\mathcal{N}}
+\newcommand{\trans}{\mathsf{T}}
+
+% Generated figures live in sgal_fit/results.  The conditional keeps the note
+% compilable from a clean source checkout before the optional figure is made.
+\graphicspath{{../results/}}
+
+\title{Separating Instrumental Noise and Galactic Confusion Power\\
+with a Time--Frequency P-spline Model}
+\author{Methodological working note}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study
+\(\Stot,c(t,f)=\Snoise,c(t,f)+\Sgal(t,f)\).
+M0 models only the total surface.  M1 uses stationary channel spectra plus one
+shared, fixed-orbit Galactic term.  The goal is a time-domain simulation whose
+WDM coefficients test total-spectrum prediction and component recovery
+separately.
+\end{abstract}
+
+\section{Data model and estimand}
+
+Let \(w_{c,nm}\) denote a real time--frequency coefficient in TDI channel
+\(c\), at time pixel \(t_n\) and frequency pixel \(f_m\).  For the WDM
+representation there is one real coefficient per pixel.  The working local
+Gaussian model is
+\begin{equation}
+  w_{c,nm}\mid \Stot,c(t_n,f_m)
+  \sim \Normal\!\left(0,\Stot,c(t_n,f_m)\right),
+  \label{eq:coefficient-model}
+\end{equation}
+with additive variance
+\begin{equation}
+  \Stot,c(t_n,f_m)
+  = \Snoise,c(t_n,f_m)+\Sgal(t_n,f_m).
+  \label{eq:additive-model}
+\end{equation}
+The sum is in linear variance; log-P-splines enforce positivity.
+
+The fitted quantity is the calibrated WDM coefficient variance.  For component
+\(q\),
+\begin{equation}
+  V^{(q)}_{c,nm}=K_{c,m}S^{(q)}_c(t_n,f_m),
+  \qquad q\in\{\mathrm{noise},\mathrm{gal}\},
+  \label{eq:calibration}
+\end{equation}
+where \(K_{c,m}\) is measured by passing unit white noise through the same WDM
+transform.
+
+\subsection{Power/count likelihood}
+
+For one real WDM coefficient, the log likelihood, up to constants independent
+of the model, is
+\begin{equation}
+  \log \mathcal{L}
+  =-\frac{1}{2}\sum_{c,n,m}
+  \left[
+    \log \Stot,c(t_n,f_m)
+    +\frac{w_{c,nm}^{2}}{\Stot,c(t_n,f_m)}
+  \right].
+  \label{eq:wdm-likelihood}
+\end{equation}
+For a power/count bin \((P_{c,nm},\nu_{c,nm})\),
+\begin{equation}
+  \log \mathcal{L}
+  =-\frac{1}{2}\sum_{c,n,m}
+  \left[
+    \nu_{c,nm}\log \Stot,c(t_n,f_m)
+    +\frac{P_{c,nm}}{\Stot,c(t_n,f_m)}
+  \right].
+  \label{eq:power-likelihood}
+\end{equation}
+The time-domain pilot checks the WDM independence approximation using whitened
+coefficients.
+
+\section{Instrumental-noise component}
+
+The general instrumental model is a positive tensor-product surface,
+\begin{align}
+  \Snoise,c(t,f)&=\exp\{q_c(t,f)\},\\
+  q_c(t,f)&=\bm{b}_t(t)^{\trans}\bm{W}_c\bm{b}_f(f),
+  \label{eq:noise-surface}
+\end{align}
+where \(\bm{b}_t\) and \(\bm{b}_f\) are B-spline bases.  A standard
+anisotropic roughness penalty is
+\begin{equation}
+  \mathcal{P}(\bm{W}_c)
+  =\phi_{t,c}\lVert \bm{D}_t\bm{W}_c\rVert_F^2
+  +\phi_{f,c}\lVert \bm{W}_c\bm{D}_f^{\trans}\rVert_F^2,
+  \label{eq:noise-penalty}
+\end{equation}
+with second-difference or derivative penalty operators \(\bm{D}_t\) and
+\(\bm{D}_f\).  In Bayesian inference Eq.~\eqref{eq:noise-penalty} defines a
+Gaussian roughness prior, with smoothing precisions \(\phi_{t,c}\) and
+\(\phi_{f,c}\) either fixed using prior-predictive calibration or assigned
+hyperpriors.
+
+The first separation experiment should use the restricted stationary model
+\begin{equation}
+  \Snoise,c(t,f)=\Snoise,c(f)
+  =\exp\{\bm{b}_f(f)^{\trans}\bm{\theta}_c\}.
+  \label{eq:stationary-noise}
+\end{equation}
+This is not assumed to be the final LISA noise model.  It is an oracle stage
+that tests whether the proposed Galactic structure can be separated before a
+second flexible time-dependent component is introduced.
+
+\section{Parametric Galactic component}
+
+The primary M1 foreground is a positive, fixed WDM-domain response template,
+calibrated from independent foreground-only time-domain simulations:
+\begin{equation}
+  \Sgal(t,f)=A_{\mathrm{gal}}\,T_{\mathrm{gal}}(t,f),
+  \qquad T_{\mathrm{gal}}(t,f)>0.
+  \label{eq:galactic-surface-template}
+\end{equation}
+The template includes the known orbit, source-population prescription, WDM
+windowing, and coefficient calibration.  We normalize its time--frequency
+mean to a fixed convention, so that \(A_{\mathrm{gal}}\) is identifiable.
+
+For interpretation and reduced-cost experiments, the surface can be
+approximated by a time-averaged frequency spectrum and a normalized
+modulation,
+\begin{equation}
+  \Sgal(t,f)
+  =A_{\mathrm{gal}}\,G(f)\,r(t),
+  \qquad r(t)>0.
+  \label{eq:galactic-factorization}
+\end{equation}
+The normalization convention
+\begin{equation}
+  \frac{1}{N_t}\sum_{n=1}^{N_t}r(t_n)=1
+  \label{eq:modulation-normalization}
+\end{equation}
+separates the overall amplitude \(A_{\mathrm{gal}}\) from modulation depth.
+Without Eq.~\eqref{eq:modulation-normalization}, a rescaling of
+\(A_{\mathrm{gal}}\) can be cancelled by the inverse rescaling of \(r\).
+
+\subsection{Frequency spectrum}
+
+A useful initial template is the observation-duration-dependent analytic
+Galactic-confusion fit used in LISA sensitivity studies,
+\begin{equation}
+  G(f;\bm{\alpha})
+  =f^{-7/3}
+   \exp\!\left[-f^{\alpha}+\beta f\sin(\kappa f)\right]
+   \left[1+\tanh\{\gamma(f_{\mathrm{knee}}-f)\}\right].
+  \label{eq:rcl-spectrum}
+\end{equation}
+The parameter vector is
+\(\bm{\alpha}=(\alpha,\beta,\kappa,\gamma,f_{\mathrm{knee}})\), while the
+overall dimensional normalization is carried by
+\(A_{\mathrm{gal}}\).  The fit changes with observation duration because the
+residual foreground depends on how many binaries have been resolved and
+subtracted.  Therefore the tabulated spectrum is a simulation baseline, not an
+automatically valid production prior.
+
+For the present study all template parameters are fixed and only
+\(\log A_{\mathrm{gal}}\) is inferred.  We do not add a Galactic discrepancy
+spline: allowing flexible spectra for both additive components would recreate
+the original non-identifiability.
+
+\subsection{Annual modulation}
+
+The annual foreground variation is determined by the LISA orbit and the
+adopted Galactic population model.  In this working study it is a fixed,
+positive reference curve \(r(t)\), normalized on the actual time grid by
+Eq.~\eqref{eq:modulation-normalization}.  The orbit, its time origin, and the
+reference modulation file are recorded as provenance; no modulation parameters
+are inferred.
+
+\section{Identifiability}
+
+The likelihood observes \(\Stot\), not its components.  If both are
+unrestricted, then for any \(0\leq G(t,f)\leq\Stot(t,f)\),
+\begin{equation}
+  \Sgal(t,f)=G(t,f),\qquad
+  \Snoise(t,f)=\Stot(t,f)-G(t,f)
+  \label{eq:nonidentifiability}
+\end{equation}
+has the same likelihood.  M1 is identified only through:
+\begin{enumerate}
+  \item the Galactic component has a restricted frequency shape;
+  \item it has a fixed annual modulation with a known time origin;
+  \item stationary channel-specific instrumental spectra;
+  \item the fixed shape and known modulation of the shared Galactic term.
+\end{enumerate}
+
+\section{Inference sequence}
+
+The two models are:
+\begin{table}[ht]
+  \centering
+  \small
+  \caption{Models compared in the time-domain pilot.}
+  \label{tab:model-ladder}
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    Stage & Instrumental component & Galactic component \\
+    \midrule
+    M0 & free total log-P-spline, independently by channel & not separated \\
+    M1 & stationary frequency P-spline in each of A/E/T & one shared fixed \(T_{\rm gal}(t,f)\), free amplitude \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+For M1, the posterior uses the likelihood above with spline roughness priors
+and a Gaussian prior on \(\log A_{\rm gal}\):
+\begin{align}
+  \bm{\theta}_c\mid\phi_{f,c}
+    &\sim \Normal\!\left(\bm{\mu}_{\theta,c},
+      (\phi_{f,c}\bm{P}_f+\epsilon\bm{I})^{-1}\right),\\
+  \log A_{\mathrm{gal}}&\sim \Normal(\mu_A,\sigma_A^2).
+  \label{eq:priors}
+\end{align}
+The numerical widths in Eq.~\eqref{eq:priors} must be chosen through
+prior-predictive simulations in physical or coefficient-variance units.
+In particular, a smoothing precision has no useful interpretation until it is
+translated into pointwise prior variation of the PSD.
+
+\section{Validation requirements}
+
+Total-surface prediction and component separation must be scored separately.
+For each repeated simulation, save the injected and inferred component
+surfaces, the total surface, calibration, priors, channel convention, and
+sampler diagnostics.  The minimum validation set is
+\begin{enumerate}
+  \item Galactic amplitude bias, repeated-seed dispersion, and posterior
+        coverage;
+  \item frequency-resolved log error for \(\Snoise\), \(\Sgal\), and \(\Stot\),
+        stratified by the fractional contribution of each component;
+  \item posterior correlation between Galactic parameters and instrumental
+        spline modes;
+  \item whitened power, residual distribution, and local time/frequency
+        coefficient correlations;
+  \item held-out-time predictive likelihood;
+  \item sensitivity to spline knots, smoothing priors, foreground strength,
+        and frequency-shape mismatch;
+  \item at least two chains, finite rank-normalized split \(\widehat{R}\),
+        adequate effective sample size, and zero unexplained divergences.
+\end{enumerate}
+
+Good whitening establishes that \(\Stot\) is predictive.  It does not, by
+itself, validate the physical decomposition.  Conversely, recovering one
+Galactic amplitude is insufficient when the modulation surface is wrong.  The
+entire foreground surface and the instrumental component must be checked.
+
+\section{M0--M1 comparison and time-domain pilot}
+
+The standalone code first checks the models on controlled WDM coefficients,
+then synthesizes three time series, applies the package WDM transform, and
+persists calibrated powers.  The current time-domain pilot uses
+\(4{,}194{,}304\) samples, \(\Delta t=1\,\mathrm{s}\), and reaches
+\(1.03\times10^{-4}\)--\(0.1\,\mathrm{Hz}\).  M0 fits each total surface
+independently.  M1 fits one stationary \(\Snoise,c(f)\) per channel and one
+common \(A_{\rm gal}T_{\rm gal}(t,f)\).  The displayed quantities are calibrated WDM
+variances.
+
+M0 is the total-variance benchmark. M1 can improve total prediction by using
+known orbital structure, but its component recovery must be judged from its
+posterior intervals rather than from the total spectrum alone.
+
+\subsection{Posterior-band result}
+
+The converged two-chain pilot uses 300 warmup and 300 retained draws. M0 uses
+a 410-frequency diagnostic grid. M1 uses 365 adaptive power/count bins
+allocated by the package pilot log-PSD routine. A foreground-only calibration
+ensemble (64 independent time-domain realizations) provides
+\(T_{\rm gal}(t,f)\), independently of the fitted realization. With the full
+template, the fresh-realization posterior is
+\(A_{\rm gal}=1.005^{+0.013}_{-0.014}\) (5--95\%), with zero divergences and
+maximum \(\hat R=1.010\). In contrast, a separable \(G(f)r(t)\) approximation
+gave a persistent roughly 5\% amplitude offset. This is a validation pilot,
+not a production prior: template uncertainty and coverage across seeds remain
+to be quantified.
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{posterior_time_domain_m0_m1_surface_template_ci.png}{%
+    \includegraphics[width=\linewidth]{posterior_time_domain_m0_m1_surface_template_ci.png}%
+  }{%
+    \fbox{\parbox{0.92\linewidth}{\centering
+      Generate the posterior comparison figure using the command in the README.
+    }}%
+  }
+  \caption{Posterior-band comparison using the independently calibrated full
+  WDM Galactic template. Shaded
+  regions and dotted bounds are pointwise 90\% posterior credible intervals.
+  Top: M0 and M1 total A-channel spectra. Middle: M1 shared Galactic and
+  A-channel instrumental components. The component-spectrum vertical range is
+  restricted to the instrumental-relevant regime. Bottom: M1 component-to-
+  reference recovery ratios; the Galactic curve is shown only where its
+  reference power exceeds 3\% of the instrumental reference. Dashed curves are
+  independent WDM-space variance references. The M0 diagnostic uses a
+  410-frequency reduced grid; M1 uses adaptive power/count frequency bins.}
+  \label{fig:posterior-ci}
+\end{figure}
+
+\begin{thebibliography}{9}
+
+\bibitem{robson2019}
+T.~Robson, N.~J.~Cornish, and C.~Liu,
+``The construction and use of LISA sensitivity curves,''
+\emph{Classical and Quantum Gravity} \textbf{36}, 105011 (2019),
+\href{https://arxiv.org/abs/1803.01944}{arXiv:1803.01944}.
+
+\bibitem{digman2022}
+M.~C.~Digman and N.~J.~Cornish,
+``LISA gravitational wave sources in a time-varying Galactic stochastic
+background,''
+\emph{Physical Review D} \textbf{106}, 023022 (2022),
+\href{https://arxiv.org/abs/2206.14813}{arXiv:2206.14813}.
+
+\bibitem{edlund2005}
+J.~A.~Edlund, M.~Tinto, A.~Kr\'{o}lak, and G.~Nelemans,
+``The white dwarf--white dwarf galactic background in the LISA data,''
+\emph{Physical Review D} \textbf{71}, 122003 (2005),
+\href{https://arxiv.org/abs/gr-qc/0504112}{arXiv:gr-qc/0504112}.
+
+\bibitem{baghi2023}
+Q.~Baghi, N.~Karnesis, J.-B.~Bayle, M.~Besan\c{c}on, and H.~Inchausp\'{e},
+``Uncovering gravitational-wave backgrounds from noises of unknown shape with
+LISA,'' \emph{Journal of Cosmology and Astroparticle Physics} \textbf{04},
+066 (2023), \href{https://arxiv.org/abs/2302.12573}{arXiv:2302.12573}.
+
+\end{thebibliography}
+
+\end{document}
