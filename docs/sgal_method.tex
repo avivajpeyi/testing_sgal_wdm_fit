@@ -8,11 +8,21 @@
 \usepackage[hidelinks]{hyperref}
 \usepackage{xcolor}
 
+% Code identifiers (long, unhyphenatable \texttt tokens) are dense in this
+% note; a few points of extra interword stretch is preferable to an overfull
+% line running into the margin.
+\setlength{\emergencystretch}{2.5em}
+
 \newcommand{\Snoise}{S_{\mathrm{noise}}}
 \newcommand{\Sgal}{S_{\mathrm{gal}}}
 \newcommand{\Stot}{S_{\mathrm{tot}}}
 \newcommand{\Normal}{\mathcal{N}}
 \newcommand{\trans}{\mathsf{T}}
+
+% Code links pin a commit so line numbers cannot drift under this note; a
+% later commit needs a new hash here, not a moving branch reference.
+\newcommand{\CodeBase}{https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b}
+\newcommand{\Code}[2]{\href{\CodeBase/#1}{\texttt{#2}}}
 
 % Generated figures live in sgal_fit/results.  The conditional keeps the note
 % compilable from a clean source checkout before the optional figure is made.
@@ -59,6 +69,15 @@ with additive variance
   \label{eq:additive-model}
 \end{equation}
 The sum is in linear variance; log-P-splines enforce positivity.
+Eqs.~\eqref{eq:coefficient-model}--\eqref{eq:additive-model} are the
+\texttt{total = instrument + galactic} line and the Gaussian factor built from
+it in each M1 likelihood, for example
+\Code{posterior_time_domain.py\#L60-L63}{\_m1\_model, L60-63} and, with the
+parametric Galactic term,
+\Code{posterior_time_domain.py\#L131-L134}{\_m1\_parametric\_model, L131-134}.
+The corresponding M0 total surface is
+\texttt{pspline\_surface\_model} in the separate
+\texttt{tv\_pspline\_psd} package, not in this repository.
 
 The fitted quantity is the calibrated WDM coefficient variance.  For component
 \(q\),
@@ -68,7 +87,12 @@ The fitted quantity is the calibrated WDM coefficient variance.  For component
   \label{eq:calibration}
 \end{equation}
 where \(K_{c,m}\) is measured by passing unit white noise through the same WDM
-transform.
+transform:
+\Code{time_domain_demo.py\#L124-L131}{time\_domain\_demo.py, L124-131}. That
+calibration is a PSD in units of \(2\Delta t\)
+(\Code{time_domain_demo.py\#L133-L143}{L133-143}), the conversion applied
+before the analytic Galactic spectrum enters the parametric likelihood
+(\Code{posterior_time_domain.py\#L300-L302}{posterior\_time\_domain.py, L300-302}).
 
 \subsection{Power/count likelihood}
 
@@ -94,7 +118,16 @@ For a power/count bin \((P_{c,nm},\nu_{c,nm})\),
   \label{eq:power-likelihood}
 \end{equation}
 The time-domain pilot checks the WDM independence approximation using whitened
-coefficients.
+coefficients. The framework-agnostic reference implementation is
+\Code{model.py\#L132-L146}{power\_whittle\_log\_likelihood, model.py L132-146};
+the production NumPyro models inline the same expression directly (for
+example \Code{posterior_time_domain.py\#L134}{posterior\_time\_domain.py,
+L134}) because per-draw values are consumed by the evidence estimator of
+Section~\ref{sec:evidence} via a \texttt{numpyro.deterministic} site.
+Whitening itself is scored in \Code{diagnose_fit.py\#L40-L41}{diagnose\_fit.py,
+L40-41} as \(z^2=w^2/\hat S\) rather than \(z\): only squared coefficients ever
+enter the likelihood, so the archive does not store the sign
+(\Code{posterior_time_domain.py\#L182}{posterior\_time\_domain.py, L182}).
 
 \section{Instrumental-noise component}
 
@@ -127,6 +160,14 @@ The first separation experiment should use the restricted stationary model
 This is not assumed to be the final LISA noise model.  It is an oracle stage
 that tests whether the proposed Galactic structure can be separated before a
 second flexible time-dependent component is introduced.
+Eq.~\eqref{eq:stationary-noise} is
+\(\texttt{instrument = jnp.exp(theta @ basis.T)}\) in every M1 variant, for
+example \Code{posterior_time_domain.py\#L123}{\_m1\_parametric\_model, L123}
+(the \(\bm\theta_c\) prior) and
+\Code{posterior_time_domain.py\#L131}{L131} (the surface itself); the general
+tensor-product surface of Eq.~\eqref{eq:noise-surface} is M0's
+\texttt{pspline\_surface\_model}, in the separate
+\texttt{tv\_pspline\_psd} package.
 
 \section{Parametric Galactic component}
 
@@ -140,6 +181,14 @@ calibrated from independent foreground-only time-domain simulations:
 The template includes the known orbit, source-population prescription, WDM
 windowing, and coefficient calibration.  We normalize its time--frequency
 mean to a fixed convention, so that \(A_{\mathrm{gal}}\) is identifiable.
+\(T_{\rm gal}\) is built by
+\Code{calibrate_foreground_template.py\#L21}{calibrate\_foreground\_template.py,
+run(), L21} and denoised by
+\Code{smooth_wdm_template.py\#L18-L58}{smooth\_wdm\_template.py, run(), L18-58},
+which renormalizes to preserve the linear mean rather than the log mean.
+Eq.~\eqref{eq:galactic-surface-template} is implemented as
+\texttt{\_m1\_surface\_model}
+(\Code{posterior_time_domain.py\#L90-L100}{posterior\_time\_domain.py, L90-100}).
 
 For interpretation and reduced-cost experiments, the surface can be
 approximated by a time-averaged frequency spectrum and a normalized
@@ -158,6 +207,15 @@ The normalization convention
 separates the overall amplitude \(A_{\mathrm{gal}}\) from modulation depth.
 Without Eq.~\eqref{eq:modulation-normalization}, a rescaling of
 \(A_{\mathrm{gal}}\) can be cancelled by the inverse rescaling of \(r\).
+The general Fourier form of \(r(t)\) is
+\Code{model.py\#L78-L92}{harmonic\_power\_envelope, model.py L78-92}, which
+normalizes discretely (dividing by the sample mean of \(\exp h\)) rather than
+relying on the analytic Eq.~\eqref{eq:modulation-normalization} holding
+exactly on a finite grid; the production injection and parametric fit instead
+use the tabulated Digman \& Cornish harmonics directly
+(\Code{time_domain_demo.py\#L54-L70}{time\_domain\_demo.py, injection(),
+L54-70} and \Code{posterior_time_domain.py\#L304-L308}{posterior\_time\_domain.py,
+L304-308}) and normalize the same way.
 
 \subsection{Frequency spectrum}
 
@@ -176,7 +234,13 @@ overall dimensional normalization is carried by
 \(A_{\mathrm{gal}}\).  The fit changes with observation duration because the
 residual foreground depends on how many binaries have been resolved and
 subtracted.  Therefore the tabulated spectrum is a simulation baseline, not an
-automatically valid production prior.
+automatically valid production prior.  The static NumPy form of
+Eq.~\eqref{eq:rcl-spectrum} is
+\Code{model.py\#L51-L75}{rcl\_galactic\_psd, model.py L51-75}; the
+differentiable JAX form with \(f_{\mathrm{knee}}\) exposed as an argument,
+used inside the NUTS model, is
+\Code{posterior_time_domain.py\#L103-L111}{\_rcl\_galactic\_shape,
+posterior\_time\_domain.py L103-111}.
 
 Two M1 variants are used.  In the \emph{calibrated-surface} form all template
 parameters are fixed and only \(\log A_{\mathrm{gal}}\) is inferred.  In the
@@ -189,13 +253,17 @@ frequency is free,
 with \((\alpha,\beta,\kappa,\gamma)\) and the annual harmonics held at their
 tabulated values.  We do not add a Galactic discrepancy spline: allowing
 flexible spectra for both additive components would recreate the original
-non-identifiability.
+non-identifiability.  Eq.~\eqref{eq:parametric-galactic} is
+\Code{posterior_time_domain.py\#L114-L137}{\_m1\_parametric\_model,
+posterior\_time\_domain.py L114-137}.
 
 Because the likelihood compares a mean per-channel variance in each
 power/count bin, the analytic spectrum must be averaged over the WDM channels
 inside a bin rather than evaluated at the bin centre.  The spectrum falls as
 \(f^{-7/3}\) and then through a near-vertical \(\tanh\) edge, so this is not a
-cosmetic distinction at the wide low-frequency bins.
+cosmetic distinction at the wide low-frequency bins.  The bin average is
+\Code{posterior_time_domain.py\#L130}{L130}, over the \texttt{segment} map
+built at \Code{posterior_time_domain.py\#L311}{L311}.
 
 The free knee frequency sits on that edge, whose width is \(1/\gamma\).
 Sampling it from the prior collapses the NUTS step size long before the mode is
@@ -203,8 +271,11 @@ found: an early run reported \(A_{\mathrm{gal}}=1.1\times10^{-3}\),
 \(f_{\mathrm{knee}}=0.52\,\mathrm{Hz}\) and \(\hat R=750\) at a log likelihood
 \(2.6\times10^{7}\) \emph{below} its value at the injected parameters.  The
 fit is therefore initialised at the tabulated knee and at a least-squares
-spline through the observed mean log power.  A collapsed amplitude with a
-runaway knee is this failure mode, not evidence against the model.
+spline through the observed mean log power
+(\Code{posterior_time_domain.py\#L318-L327}{L318-327}), selected via
+\texttt{init\_to\_value}
+(\Code{posterior_time_domain.py\#L359-L363}{L359-363}).  A collapsed amplitude
+with a runaway knee is this failure mode, not evidence against the model.
 
 \subsection{Annual modulation}
 
@@ -213,7 +284,10 @@ adopted Galactic population model.  In this working study it is a fixed,
 positive reference curve \(r(t)\), normalized on the actual time grid by
 Eq.~\eqref{eq:modulation-normalization}.  The orbit, its time origin, and the
 reference modulation file are recorded as provenance; no modulation parameters
-are inferred.
+are inferred.  The tabulated harmonics themselves live in the separate
+\texttt{tv\_pspline\_psd.datasets.lisa\_tdi} module
+(\texttt{\_DC\_MODULATION\_HARMONICS}), imported by
+\Code{posterior_time_domain.py\#L20-L23}{posterior\_time\_domain.py L20-23}.
 
 \section{Identifiability}
 
@@ -231,6 +305,10 @@ has the same likelihood.  M1 is identified only through:
   \item stationary channel-specific instrumental spectra;
   \item the fixed shape and known modulation of the shared Galactic term.
 \end{enumerate}
+This is why the matching experiment of \S\ref{sec:matching} restricts M1 to
+one channel rather than adding a free per-channel Galactic shape: giving both
+components independent freedom in any one channel recreates
+Eq.~\eqref{eq:nonidentifiability}.
 
 \section{Inference sequence}
 
@@ -263,7 +341,10 @@ scale with the roughness penalty into a single proper Gaussian,
   \label{eq:priors}
 \end{align}
 with \(\sigma_\theta=8\), \(\lambda=2\), \(\sigma_A=2\) and
-\(\sigma_{\rm knee}=0.5\).
+\(\sigma_{\rm knee}=0.5\); see the \texttt{numpyro.sample} calls at the top of
+each \texttt{\_m1\_*} model, for example
+\Code{posterior_time_domain.py\#L123-L125}{posterior\_time\_domain.py,
+L123-125}.
 
 Writing the roughness term as an unnormalised likelihood factor instead, as is
 common when only the posterior is wanted, multiplies the prior by
@@ -272,8 +353,13 @@ dividing by its normalising constant.  This leaves every posterior ratio
 unchanged but shifts the marginal likelihood by
 \(\tfrac12 N_c\log\lvert\bm{I}+\sigma_\theta^{2}\lambda\bm{P}_f\rvert\),
 which is \(34.2\) nats over three channels here.  The correction is included
-explicitly; without it M1 would carry a spurious penalty of that size against
-M0, whose prior is already normalised.
+explicitly as
+\Code{posterior_time_domain.py\#L40-L53}{\_proper\_roughness\_prior,
+posterior\_time\_domain.py L40-53}, verified by a unit test comparing it against an explicit
+\texttt{MultivariateNormal} log density at
+\Code{test_stepping_stone.py\#L58}{test\_stepping\_stone.py, L58}; without it M1
+would carry a spurious penalty of that size against M0, whose prior is
+already normalised.
 
 The numerical widths in Eq.~\eqref{eq:priors} must be chosen through
 prior-predictive simulations in physical or coefficient-variance units.
@@ -433,8 +519,10 @@ low-frequency edge where the binning is finest and the foreground steepest.
 
 M0 initially missed the total spectrum by a factor of two between \(10^{-3}\)
 and \(4\times10^{-3}\,\mathrm{Hz}\), at the confusion knee.  Two candidate
-causes were a stride-64 frequency subsample and ten log-spaced frequency knots.
-Running the changes separately settles it: adaptive binning alone moved the
+causes were a stride-64 frequency subsample and ten log-spaced frequency knots,
+both configurable where M0 is fitted
+(\Code{posterior_time_domain.py\#L268-L280}{posterior\_time\_domain.py,
+L268-280}).  Running the changes separately settles it: adaptive binning alone moved the
 knee misfit from \(0.657\) to \(0.649\) in maximum absolute log ratio, while
 raising the knots to \((16,30)\) moved it to \(0.075\), at the same
 likelihood-grid cost.  The knee is a near-vertical \(\tanh\) edge with
@@ -450,13 +538,18 @@ against M1 and does improve pointwise calibration (mean \(z^2\) from
 \(0.9986\) to \(0.9999\)).
 
 \subsection{Matching the two models}
+\label{sec:matching}
 
 Four things must agree before an M0/M1 comparison is meaningful: the
 time--frequency mask, the coefficient-variance calibration, the adaptive bin
 partition, and the channel set.  The first three are shared by construction.
 The fourth is not: M0 fits one channel while M1 defaults to all of A/E/T, and
 because M1 shares \(A_{\rm gal}\) and \(f_{\rm knee}\) across channels its
-A-channel Galactic component borrows strength from E and T, which M0 cannot do.
+A-channel Galactic component borrows strength from E and T, which M0 cannot
+do.  The channel set is a first-class argument on both sides
+(\Code{posterior_time_domain.py\#L243-L249}{posterior\_time\_domain.py,
+L243-249}), so \texttt{-{}-m1-channels 0} reproduces the single-channel
+control below exactly.
 
 Restricting M1 to channel A is the matched control.  It widens the
 \(A_{\rm gal}\) interval from \(0.0152\) to \(0.0234\) and the
@@ -471,7 +564,7 @@ M0 has no counterpart.
 
 \begin{figure}[htbp]
   \centering
-  \IfFileExists{diagnostics/1yr_components.png}{%
+  \IfFileExists{../results/diagnostics/1yr_components.png}{%
     \includegraphics[width=\linewidth]{diagnostics/1yr_components.png}%
   }{%
     \fbox{\parbox{0.92\linewidth}{\centering
@@ -491,7 +584,7 @@ M0 has no counterpart.
 
 \begin{figure}[htbp]
   \centering
-  \IfFileExists{diagnostics/1yr_m1_parametric.png}{%
+  \IfFileExists{../results/diagnostics/1yr_m1_parametric.png}{%
     \includegraphics[width=\linewidth]{diagnostics/1yr_m1_parametric.png}%
   }{%
     \fbox{\parbox{0.92\linewidth}{\centering
@@ -510,6 +603,44 @@ M0 has no counterpart.
   \label{fig:diagnostics}
 \end{figure}
 
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{../results/diagnostics/2yr_components.png}{%
+    \includegraphics[width=\linewidth]{diagnostics/2yr_components.png}%
+  }{%
+    \fbox{\parbox{0.92\linewidth}{\centering
+      Generate the component figure using the command in the README.
+    }}%
+  }
+  \caption{Two-year component decomposition, channel A, generated identically
+  to Figure~\ref{fig:posterior-ci}.  The confusion knee has moved to its
+  \(2\,\mathrm{yr}\)-duration tabulated value (\(1.73\,\mathrm{mHz}\) against
+  \(2.15\,\mathrm{mHz}\) at one year), and the M0/M1 total-recovery gap in the
+  top-right panel is smaller than at one year (Table~\ref{tab:recovery}),
+  consistent with both models simply having twice the data to constrain the
+  same knot placement.}
+  \label{fig:posterior-ci-2yr}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{../results/diagnostics/2yr_m1_parametric.png}{%
+    \includegraphics[width=\linewidth]{diagnostics/2yr_m1_parametric.png}%
+  }{%
+    \fbox{\parbox{0.92\linewidth}{\centering
+      Generate the diagnostics figure using the command in the README.
+    }}%
+  }
+  \caption{Two-year fit diagnostics, generated identically to
+  Figure~\ref{fig:diagnostics}.  The annual envelope now completes two full
+  cycles (bottom-left panel) rather than one, and the same low-frequency
+  spectral misfit persists at the same few-sigma level (Table~\ref{tab:recovery}
+  and the surrounding text), confirming it is a property of the adaptive
+  binning near the confusion knee rather than an artifact of the one-year
+  baseline.}
+  \label{fig:diagnostics-2yr}
+\end{figure}
+
 \section{Marginal likelihood and model comparison}
 \label{sec:evidence}
 
@@ -526,7 +657,18 @@ with the same limit; their discrepancy is the ladder diagnostic used below.
 Since M0's A/E/T fits are independent, its evidence is the sum of three
 separately aggregated log evidences, over the same data M1 sees jointly.  The
 two likelihoods are the same power/count form up to the same data-only
-constant, so those constants cancel in the ratio.
+constant, so those constants cancel in the ratio.  Eq.~\eqref{eq:stepping-stone}
+is
+\Code{stepping_stone.py\#L59-L82}{stepping\_stone\_log\_evidence,
+stepping\_stone.py L59-82}, its bootstrap error
+\Code{stepping_stone.py\#L94-L118}{aggregate\_rungs, L94-118}, the channel sum
+\Code{stepping_stone.py\#L121-L131}{combine\_independent\_log\_evidences,
+L121-131}, and the final ratio
+\Code{stepping_stone.py\#L134-L143}{log\_bayes\_factor, L134-143}.  Each rung
+is one \Code{posterior_time_domain.py\#L162-L169}{\texttt{-{}-likelihood-beta}
+run, posterior\_time\_domain.py L162-169}, launched and aggregated by
+\Code{run_evidence_ladder.py}{run\_evidence\_ladder.py} across as many rungs as
+the ladder needs, resumably.
 
 \subsection{The ladder must be geometric}
 
@@ -543,7 +685,10 @@ constant \emph{ratio} between rungs controls the increment throughout.  A
 discrepancy to \(-3.3\) nats with a bootstrap standard error of \(1.1\), the
 worst single rung contributing \(1.2\).  The \(\beta=0\) endpoint is retained
 so Eq.~\eqref{eq:stepping-stone} still telescopes; its increment is then
-\(-0.02\) nats rather than dominant.
+\(-0.02\) nats rather than dominant.  The ladder itself is
+\Code{stepping_stone.py\#L30-L48}{geometric\_beta\_ladder, stepping\_stone.py
+L30-48}; the power-ladder alternative used for the initial (failed) run is
+\Code{stepping_stone.py\#L19-L27}{beta\_ladder, L19-27}.
 
 \subsection{Two constants that are priors}
 
@@ -554,7 +699,11 @@ eigen-scale against division by zero.  Both enter as
 defaults they permit \(100\) and \(1000\) respectively, so a priori
 \(S\sim e^{\pm1000}\).  Prior draws then reach
 \(\log\mathcal{L}\sim-10^{301}\), and tempering from the prior would need
-\(\beta_{\min}\sim10^{-98}\) merely to tame the largest draw.
+\(\beta_{\min}\sim10^{-98}\) merely to tame the largest draw.  The two
+constants are exposed as fit arguments rather than edited into the estimator
+package, so the choice stays visible and testable:
+\Code{posterior_time_domain.py\#L255-L267}{posterior\_time\_domain.py,
+L255-267}.
 
 This is invisible to every posterior in this note, because the data pin those
 directions immediately.  It is nonetheless the marginal likelihood, which is

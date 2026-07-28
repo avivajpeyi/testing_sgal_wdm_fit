@@ -16,7 +16,6 @@ import numpyro.distributions as dist
 from numpyro.infer import MCMC, NUTS, init_to_uniform, init_to_value
 from scipy.ndimage import median_filter
 
-from demo_m1 import _m0_surface, fit_m0
 from time_domain_demo import SECONDS_PER_YEAR
 from tv_pspline_psd.datasets.lisa_tdi import (
     _DC_MODULATION_HARMONICS,
@@ -172,7 +171,6 @@ def run(data_path: Path, output_dir: Path, *, seed: int = 20260723, n_warmup: in
     power = np.asarray(data["power"], dtype=float)
     frequency = np.asarray(data["frequency_hz"], dtype=float)
     time = np.asarray(data["time_grid"], dtype=float)
-    calibration = np.asarray(data["calibration"], dtype=float)
     galactic_psd = np.asarray(data["galactic_psd"], dtype=float)
     instrument_psd = np.asarray(data["instrument_psd"], dtype=float)
     galactic_power = np.asarray(data["galactic_power"], dtype=float)

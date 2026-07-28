@@ -1,5 +1,9 @@
 # Galactic-confusion (`sgal_fit`) study
 
+Code: [github.com/avivajpeyi/testing_sgal_wdm_fit](https://github.com/avivajpeyi/testing_sgal_wdm_fit).
+This directory mirrors that repository's root, so a bare filename below
+(`model.py`, `posterior_time_domain.py`, ...) is a path from the repo root.
+
 This directory investigates whether an A/E/T time-domain simulation with
 
 \[
@@ -56,6 +60,140 @@ split is not identifiable: the likelihood only observes their sum. A future
 time-varying-noise model must therefore keep the Galactic orbital structure
 constrained and document the noise-spline regularization.
 
+## Codebase walkthrough
+
+The scripts form one pipeline; run them in this order (each stage's README
+section below has the exact command):
+
+```
+time_domain_demo.py                  simulate A/E/T, WDM-transform, calibrate powers
+        |
+        v
+calibrate_foreground_template.py     average N foreground-only realizations -> T_gal(t,f)
+        |
+        v
+smooth_wdm_template.py               smooth T_gal in log-variance, preserve its linear mean
+        |
+        v
+posterior_time_domain.py             fit M0 (agnostic total) and M1 (template or parametric)
+        |
+        +--> make_posterior_ci_figure.py   component decomposition figure
+        +--> diagnose_fit.py               whitening + modulation + joint-posterior panels
+        +--> run_evidence_ladder.py  -->   stepping_stone.py   (marginal likelihood, log BF)
+```
+
+File by file, with links to the current implementation:
+
+* [`model.py`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/model.py) —
+  framework-agnostic NumPy building blocks:
+  [`rcl_galactic_psd`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/model.py#L51-L75)
+  (the Robson--Cornish--Liu spectrum),
+  [`harmonic_power_envelope`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/model.py#L78-L92)
+  (a general Fourier annual envelope, more flexible than the tabulated Digman &
+  Cornish harmonics used elsewhere),
+  [`m1_total_variance`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/model.py#L95-L129),
+  and
+  [`power_whittle_log_likelihood`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/model.py#L132-L146).
+  **Dead-code candidate**: `demo_m1.py` reimplements the same physics directly
+  from `tv_pspline_psd` rather than importing this module, so `model.py`'s only
+  consumer is `tests/test_model.py`. Nothing else in the repository imports
+  it. Kept for now because it is small, fully tested, and cross-referenced by
+  the manuscript's Eq.~1--4 implementation notes; say the word if you want it
+  removed.
+
+* [`time_domain_demo.py`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/time_domain_demo.py) —
+  the simulator.
+  [`tobs_key`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/time_domain_demo.py#L35-L37)
+  snaps a duration to the nearest tabulated RCL/Digman-Cornish entry;
+  [`sample_count`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/time_domain_demo.py#L40-L51)
+  finds the largest WDM-valid sample count for it;
+  [`injection`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/time_domain_demo.py#L54-L70)
+  builds the normalized instrument/Galactic PSDs and the annual envelope,
+  shared with the template calibrator so they can never drift apart;
+  [`_colored_series`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/time_domain_demo.py#L73-L86)
+  draws a Gaussian series with a target one-sided PSD (see the injection-bug
+  note below);
+  [`run_demo`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/time_domain_demo.py#L93-L174)
+  wires it together, applies the WDM transform, and persists calibrated
+  powers, `psd_to_power`, and the measured end-to-end check.
+
+* [`calibrate_foreground_template.py`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/calibrate_foreground_template.py) —
+  averages `n_realizations` independent foreground-only (or instrument-only)
+  draws through the same WDM transform to build `T_gal(t,f)`. Reuses
+  `time_domain_demo.injection` rather than re-deriving the PSD/modulation, so
+  the template can never see a different normalization than the data it will
+  calibrate.
+
+* [`smooth_wdm_template.py`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/smooth_wdm_template.py) —
+  a Gaussian smoother in log-variance
+  ([`run`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/smooth_wdm_template.py#L18-L58))
+  that renormalizes to preserve the *linear* mean (Jensen's inequality would
+  otherwise shift power into the fitted amplitude).
+
+* [`posterior_time_domain.py`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/posterior_time_domain.py) —
+  the inference entry point and the largest file. The NumPyro models, in the
+  order a reader should follow them:
+  [`_proper_roughness_prior`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/posterior_time_domain.py#L41-L54)
+  (the normalization every `theta` model below calls),
+  [`_m1_model`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/posterior_time_domain.py#L57-L67)
+  (free spline shape),
+  [`_m1_known_instrument_model`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/posterior_time_domain.py#L70-L78)
+  and
+  [`_m1_known_instrument_surface_model`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/posterior_time_domain.py#L81-L88)
+  (diagnostics with the instrument fixed),
+  [`_m1_surface_model`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/posterior_time_domain.py#L91-L101)
+  (the calibrated-template M1),
+  [`_rcl_galactic_shape`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/posterior_time_domain.py#L104-L112)
+  and
+  [`_m1_parametric_model`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/posterior_time_domain.py#L115-L138)
+  (the parametric M1). Then
+  [`run`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/posterior_time_domain.py#L145)
+  loads and trims the data, builds the Galactic template or the parametric
+  arguments, constructs the shared adaptive bin partition
+  ([`adaptive_frequency_bin_starts`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/posterior_time_domain.py#L239-L241)
+  call), fits
+  [`M0`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/posterior_time_domain.py#L264-L282)
+  on that partition, dispatches to the selected M1 model, and writes both
+  posterior archives.
+
+* [`make_posterior_ci_figure.py`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/make_posterior_ci_figure.py) —
+  the component decomposition figure
+  ([`make_figure`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/make_posterior_ci_figure.py#L41)),
+  scored against the analytic injection rather than a noisy realization or
+  Monte-Carlo template.
+
+* [`diagnose_fit.py`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/diagnose_fit.py) —
+  the six-panel whitening/modulation/joint-posterior figure
+  ([`make_figure`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/diagnose_fit.py#L46)),
+  using `z^2 = w^2/\hat S` (see the whitening note below for why not `z`).
+
+* [`stepping_stone.py`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/stepping_stone.py) —
+  the evidence estimator:
+  [`geometric_beta_ladder`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/stepping_stone.py#L30-L48)
+  (why the ladder must be log-spaced in beta),
+  [`stepping_stone_log_evidence`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/stepping_stone.py#L59-L82)
+  (forward/reverse estimates from one ladder),
+  [`aggregate_rungs`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/stepping_stone.py#L94-L118)
+  (bootstrap Monte-Carlo error),
+  [`combine_independent_log_evidences`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/stepping_stone.py#L121-L131)
+  (sums M0's independent A/E/T channel evidences), and
+  [`log_bayes_factor`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/stepping_stone.py#L134-L143).
+
+* [`run_evidence_ladder.py`](https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b/run_evidence_ladder.py) —
+  a resumable parallel driver: launches one `posterior_time_domain.py --likelihood-beta`
+  job per rung, skips rungs whose archive already exists, and calls
+  `aggregate_rungs` on the result.
+
+* `demo_m1.py`, `robustness_study.py` — retained coefficient-domain studies;
+  not part of the active time-domain path, but not dead: `demo_m1.py` supplies
+  `_m0_surface`/`fit_m0` to `tests/test_demo_m0.py` and
+  `_surface_from_fit`/`fit_m1` to `robustness_study.py`, whose own output feeds
+  `docs/ROBUSTNESS_STUDY.md` and the tracked `results/robustness/` summary.
+
+* Tests live in `tests/`, one file per module exercised:
+  `test_model.py`, `test_demo_m0.py`, `test_time_domain_demo.py`,
+  `test_stepping_stone.py`.
+
 ## Repository and environment
 
 The package used by these scripts is the nested `wdm_psd/` checkout. From the
@@ -80,11 +218,10 @@ local copy of `tv_pspline_psd` for this study.
 
 ## First checks
 
-Run the focused tests before changing the inference code:
+Run the full test suite before changing the inference code:
 
 ```bash
-PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" -m pytest -q \
-  sgal_fit/test_model.py sgal_fit/test_demo_m0.py
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" -m pytest -q sgal_fit/tests/
 ```
 
 Compile-check the study scripts:
@@ -95,7 +232,10 @@ PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" -m py_compile \
   sgal_fit/calibrate_foreground_template.py \
   sgal_fit/smooth_wdm_template.py \
   sgal_fit/posterior_time_domain.py \
-  sgal_fit/make_posterior_ci_figure.py
+  sgal_fit/make_posterior_ci_figure.py \
+  sgal_fit/diagnose_fit.py \
+  sgal_fit/stepping_stone.py \
+  sgal_fit/run_evidence_ladder.py
 ```
 
 ## Generate a one- or two-year realization
@@ -135,25 +275,26 @@ coefficients are not archived: only their squares ever enter the likelihood.
 
 ## Build matched independent calibration templates
 
-Calibration templates must be generated from the **same data archive** used
-for inference. Mixing templates made from `time_domain_demo_v2` with a fresh
-seed gives coherent amplitude offsets because the pilot archives carry a
-different finite-simulation calibration array.
+Only needed for the **calibrated-surface** M1; the parametric M1 needs no
+template. Calibration templates must be generated from the **same data
+archive** used for inference: mixing a template built from one archive with
+inference on a different one gives coherent amplitude offsets, because each
+archive carries its own finite-simulation calibration array.
 
 Generate independent Galactic and instrumental calibration means:
 
 ```bash
 PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
   sgal_fit/calibrate_foreground_template.py \
-  --data sgal_fit/results/time_domain_demo_seed20260725/time_domain_arrays.npz \
-  --output sgal_fit/results/foreground_template_calibration/seed20260725_template_64.npz \
-  --component galactic --n-realizations 64 --seed 20260730
+  --data sgal_fit/results/time_domain_1yr/time_domain_arrays.npz \
+  --output sgal_fit/results/foreground_template_calibration/yr1_template_64.npz \
+  --component galactic --n-realizations 64 --seed 20260801
 
 PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
   sgal_fit/calibrate_foreground_template.py \
-  --data sgal_fit/results/time_domain_demo_seed20260725/time_domain_arrays.npz \
-  --output sgal_fit/results/instrument_template_calibration/seed20260725_template_64.npz \
-  --component instrument --n-realizations 64 --seed 20260731
+  --data sgal_fit/results/time_domain_1yr/time_domain_arrays.npz \
+  --output sgal_fit/results/instrument_template_calibration/yr1_template_64.npz \
+  --component instrument --n-realizations 64 --seed 20260802
 ```
 
 Smooth each calibration mean in log variance while preserving its linear
@@ -163,14 +304,14 @@ Galactic model:
 ```bash
 PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
   sgal_fit/smooth_wdm_template.py \
-  --input sgal_fit/results/foreground_template_calibration/seed20260725_template_64.npz \
-  --output sgal_fit/results/foreground_template_calibration/seed20260725_template_64_smooth.npz \
+  --input sgal_fit/results/foreground_template_calibration/yr1_template_64.npz \
+  --output sgal_fit/results/foreground_template_calibration/yr1_template_64_smooth.npz \
   --component galactic
 
 PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
   sgal_fit/smooth_wdm_template.py \
-  --input sgal_fit/results/instrument_template_calibration/seed20260725_template_64.npz \
-  --output sgal_fit/results/instrument_template_calibration/seed20260725_template_64_smooth.npz \
+  --input sgal_fit/results/instrument_template_calibration/yr1_template_64.npz \
+  --output sgal_fit/results/instrument_template_calibration/yr1_template_64_smooth.npz \
   --component instrument
 ```
 
@@ -519,4 +660,3 @@ the archive records the WDM grid and calibration array used by all three.
 `demo_m1.py` and `robustness_study.py` are retained coefficient-domain studies
 used by tests and by the historical robustness notes. The active time-domain
 inference entry point is `posterior_time_domain.py`.
-# testing_sgal_wdm_fit

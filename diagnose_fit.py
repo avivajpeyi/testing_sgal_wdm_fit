@@ -24,8 +24,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.stats import chi2
 
-from time_domain_demo import SECONDS_PER_YEAR
-
 
 BLUE, ORANGE, DARK = "#2C6EAA", "#D17A22", "#262626"
 TIME_KEEP, FREQUENCY_KEEP = slice(2, -2), slice(4, -1)
