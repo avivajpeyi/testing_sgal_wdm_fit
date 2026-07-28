@@ -28,16 +28,28 @@ S_total = S_noise + S_gal
 baseline for total-spectrum recovery, whitening, and posterior-predictive
 checks.
 
-`M1` fits
+`M1` comes in two flavours. The **calibrated-surface** form fits
 
 ```text
 S_total[c, n, m] = exp(q_noise[c, m]) + A_gal * T_gal[n, m]
 ```
 
-in the active pilot. `T_gal[n, m]` is a fixed, positive WDM-domain Galactic
-surface calibrated from independent foreground-only simulations. The same
-Galactic surface is used for A/E/T; the stochastic realizations are independent.
-The older rank-one approximation `G(f) * r(t)` remains a diagnostic only.
+where `T_gal[n, m]` is a fixed, positive WDM-domain Galactic surface calibrated
+from independent foreground-only simulations. The same Galactic surface is used
+for A/E/T; the stochastic realizations are independent.
+
+The **parametric** form (`--parametric-galactic`) replaces the calibrated
+surface with the analytic model itself:
+
+```text
+S_total[c, n, m] = exp(q_noise[c, m]) + A_gal * r(t_n) * S_RCL(f_m; f_knee)
+```
+
+`S_RCL` is the Robson--Cornish--Liu confusion spectrum and `r(t)` the Digman &
+Cornish annual power envelope. Free parameters are `A_gal` and the knee
+frequency `f_knee`; the remaining RCL shape parameters and the annual harmonics
+are held at their tabulated values. The older rank-one approximation
+`G(f) * r(t)` with an empirical `G` remains a diagnostic only.
 
 If both components are allowed to be arbitrary time-frequency surfaces, their
 split is not identifiable: the likelihood only observes their sum. A future
@@ -86,22 +98,40 @@ PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" -m py_compile \
   sgal_fit/make_posterior_ci_figure.py
 ```
 
-## Reproduce the current time-domain pilot
+## Generate a one- or two-year realization
 
-Generate one A/E/T realization. The simulator currently uses stationary
-instrumental input plus an orbit-modulated Galactic input; it is not yet the
-final time-varying-instrument simulation.
+The simulator uses stationary instrumental input plus an orbit-modulated
+Galactic input on a real multi-year time axis; it is not yet the final
+time-varying-instrument simulation.
 
 ```bash
 PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
   sgal_fit/time_domain_demo.py \
-  --seed 20260725 \
-  --output-dir sgal_fit/results/time_domain_demo_seed20260725
+  --years 1.0 --dt 5 --nt 256 --seed 20260728 \
+  --output-dir sgal_fit/results/time_domain_1yr
 ```
 
-The saved archive contains WDM coefficients and calibrated powers over
-`1e-4 <= f <= 1e-1 Hz`, including the per-frequency WDM calibration used by
-that realization.
+For two years use `--years 2.0 --nt 512`, which keeps the same 1.43-day time
+pixels and the same ~24.6k frequency channels.
+
+### Choosing `dt` and `nt`
+
+WDM gives `df = nt / (2 T)`, so the number of channels in the analysis band is
+`2 T (f_max - f_min) / nt` and the total in-band cell count is `~0.2 T`
+*regardless of* `dt` and `nt`. Two consequences:
+
+* `dt = 5 s` puts Nyquist exactly at the `0.1 Hz` band edge, so it costs five
+  times fewer samples than `dt = 1 s` and discards nothing.
+* `nt` trades time resolution against channel count. `nt = 256` over one year
+  (or `512` over two) gives 1.43-day pixels, which resolves the `k = 1..5`
+  Digman & Cornish annual harmonics comfortably.
+
+The saved archive contains calibrated WDM powers over `1e-4 <= f <= 1e-1 Hz`,
+the per-frequency WDM calibration, and the `psd_to_power = 1/(2 dt)` constant
+that converts an analytic PSD into the calibrated power convention. Signed
+coefficients are not archived: only their squares ever enter the likelihood.
+`metrics.json` reports `psd_to_power_measured_ratio`, which must stay close to
+`1.0` — it is the end-to-end check that injection and calibration agree.
 
 ## Build matched independent calibration templates
 
@@ -146,27 +176,90 @@ PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
 
 ## Run posterior fits
 
-Run `M0` on the same realization:
+Run `M0` on the same realization. `--m0-channel` selects A/E/T (0/1/2); run it
+three times for a per-channel comparison.
 
 ```bash
 PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
   sgal_fit/posterior_time_domain.py \
-  --data sgal_fit/results/time_domain_demo_seed20260725/time_domain_arrays.npz \
-  --output-dir sgal_fit/results/posterior_time_domain_seed20260725_m0 \
-  --model m0 --m0-frequency-stride 64 \
+  --data sgal_fit/results/time_domain_1yr/time_domain_arrays.npz \
+  --output-dir sgal_fit/results/posterior_1yr_m0 \
+  --model m0 --m0-channel 0 \
   --n-warmup 500 --n-samples 500
 ```
 
-Run `M1` with the full calibrated Galactic surface:
+`M0` uses the same adaptive frequency partition as `M1`, so both models see
+every frequency channel and differ by their spectral model rather than by their
+data volume. Passing `--m0-frequency-stride n` with `n > 1` restores the old
+subsampling for comparison; the posterior surface is returned on the full
+frequency grid either way, because the partition only reduces the likelihood
+grid.
+
+### Matching M0 and M1
+
+Four things have to agree before an `M0`/`M1` comparison means anything. Three
+are shared by construction: both models read the same trimmed `power` array
+(`[2:-2, 4:-1]`), the same coefficient-variance calibration (`M0` receives
+`sqrt(power)` and squares it internally; `M1` sums the same `power` per bin),
+and the same adaptive bin partition.
+
+The fourth is **not** automatic. `M0` fits one channel, while `M1` defaults to
+all of A/E/T — and because `M1` shares `log_amplitude` and `f_knee` across
+channels, its A-channel Galactic component borrows strength from E and T.
+`M0` has nothing to share. Use `--m1-channels` to run the matched control:
 
 ```bash
 PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
   sgal_fit/posterior_time_domain.py \
-  --data sgal_fit/results/time_domain_demo_seed20260725/time_domain_arrays.npz \
-  --output-dir sgal_fit/results/posterior_time_domain_seed20260725_surface_template_aligned \
+  --data sgal_fit/results/time_domain_1yr/time_domain_arrays.npz \
+  --output-dir sgal_fit/results/posterior_1yr_m1_parametric_chanA \
+  --model m1 --parametric-galactic --m1-channels 0 \
+  --n-warmup 300 --n-samples 300
+```
+
+| One year, channel A | `M1` on A only | `M1` on A/E/T |
+| --- | --- | --- |
+| `A_gal` | `1.011 [0.999, 1.023]` | `1.002 [0.994, 1.010]` |
+| `A_gal` interval width | `0.0234` | `0.0152` |
+| `f_knee` interval width | `0.0111 mHz` | `0.0069 mHz` |
+| Galactic max \|log ratio\| | `0.026` | `0.017` |
+| total max \|log ratio\| | `0.034` | `0.035` |
+
+Sharing the two Galactic parameters across three channels narrows their
+intervals by about `1.5x`, close to the `sqrt(3)` an independent-data argument
+predicts; it falls short because the instrument splines stay per-channel. The
+**total**-spectrum recovery is unchanged (`0.034` against `0.035`), because the
+A-channel total is dominated by A's own instrument spline either way.
+
+So the `M0` versus `M1` total comparison below is *not* an artifact of the
+channel asymmetry: matched on a single channel, `M1` still recovers the total
+to `0.034` against `M0`'s `0.075`. The extra channels buy Galactic *parameter*
+precision, which is exactly where `M0` has no counterpart at all. The default
+stays A/E/T because that is the physically correct analysis; the single-channel
+run is the control, not the headline.
+
+Run the **parametric** `M1`. It needs no calibration template: the Galactic
+component is the analytic RCL spectrum with a free amplitude and knee
+frequency.
+
+```bash
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
+  sgal_fit/posterior_time_domain.py \
+  --data sgal_fit/results/time_domain_1yr/time_domain_arrays.npz \
+  --output-dir sgal_fit/results/posterior_1yr_m1_parametric \
+  --model m1 --parametric-galactic --n-warmup 300 --n-samples 300
+```
+
+Run the **calibrated-surface** `M1` as the reference comparison:
+
+```bash
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
+  sgal_fit/posterior_time_domain.py \
+  --data sgal_fit/results/time_domain_1yr/time_domain_arrays.npz \
+  --output-dir sgal_fit/results/posterior_1yr_m1_surface \
   --model m1 --n-warmup 300 --n-samples 300 \
   --template independent_calibrated \
-  --template-file sgal_fit/results/foreground_template_calibration/seed20260725_template_64_smooth.npz \
+  --template-file sgal_fit/results/foreground_template_calibration/yr1_template_64_smooth.npz \
   --galactic-surface-template
 ```
 
@@ -174,26 +267,214 @@ The posterior archive stores pointwise 5%, 50%, and 95% bands for the total,
 instrumental, and Galactic surfaces, along with the realized adaptive
 frequency-bin boundaries.
 
-## Regenerate the comparison figure and PDF note
+### Stepping-stone evidence (M0 A/E/T versus joint M1)
 
-Use truth and calibration references from the same data realization:
+`stepping_stone.py` makes temperature rungs independent jobs.  It writes and
+consumes only the untempered Whittle log likelihood; priors, including M1's
+normalized spline-roughness prior, are not tempered.  Start with a pilot
+ladder, then refine it after inspecting adjacent-rung agreement:
+
+The reported values omit the common data-only Gaussian normalisation already
+omitted by the Whittle models.  They are therefore suitable for the matched
+M0-versus-M1 log Bayes factor, not for quoting an absolute log evidence.
+
+```bash
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" sgal_fit/stepping_stone.py ladder \
+  --n-steps 30 --alpha 0.3
+```
+
+For every listed `BETA`, run four jobs with separate output directories: three
+independent M0 channel fits and one joint M1 fit.  The M1 command below uses
+the parametric foreground; replace its template arguments with the exact M1
+variant being compared.
+
+```bash
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" sgal_fit/posterior_time_domain.py \
+  --data sgal_fit/results/time_domain_1yr/time_domain_arrays.npz \
+  --model m0 --m0-channel 0 --likelihood-beta "$BETA" \
+  --output-dir "sgal_fit/results/evidence/m0_a/beta_$INDEX"
+
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" sgal_fit/posterior_time_domain.py \
+  --data sgal_fit/results/time_domain_1yr/time_domain_arrays.npz \
+  --model m1 --m1-channels 0 1 2 --parametric-galactic \
+  --likelihood-beta "$BETA" \
+  --output-dir "sgal_fit/results/evidence/m1/beta_$INDEX"
+```
+
+Repeat the M0 job with `--m0-channel 1` and `2`.  Each job writes
+`log_likelihood_samples.npz` containing the beta and chain-by-draw untempered
+log likelihood.  Aggregate each model, combine M0's independent A/E/T
+evidences, then compare it with M1:
+
+```bash
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" sgal_fit/stepping_stone.py aggregate \
+  sgal_fit/results/evidence/m1/beta_*/log_likelihood_samples.npz \
+  --output sgal_fit/results/evidence/m1.json
+
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" sgal_fit/stepping_stone.py aggregate \
+  sgal_fit/results/evidence/m0_a/beta_*/log_likelihood_samples.npz \
+  --output sgal_fit/results/evidence/m0_a.json
+
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" sgal_fit/stepping_stone.py combine \
+  sgal_fit/results/evidence/m0_{a,e,t}.json \
+  --output sgal_fit/results/evidence/m0_joint.json
+
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" sgal_fit/stepping_stone.py compare \
+  --m1 sgal_fit/results/evidence/m1.json \
+  --m0 sgal_fit/results/evidence/m0_joint.json
+```
+
+Do not interpret the Bayes factor unless all rungs pass sampler diagnostics,
+the forward/reverse stepping-stone estimates agree within their Monte-Carlo
+uncertainty, and a refined or shifted ladder gives a compatible result.
+
+### Results
+
+Injected `A_gal = 1.0`; the injected knee is the tabulated RCL value for the
+run duration, so it differs between the one- and two-year rows. Intervals are
+5--95%.
+
+| Fit | `A_gal` | `f_knee` / Hz (truth) | div. | max R-hat |
+| --- | --- | --- | --- | --- |
+| 1 yr, M1 parametric | `1.002 [0.994, 1.009]` | `2.148e-3 [2.144, 2.151]e-3` (`2.15e-3`) | 0 | 1.014 |
+| 1 yr, M1 calibrated surface | `0.996 [0.991, 1.001]` | fixed | 0 | 1.018 |
+| 2 yr, M1 parametric | `1.005 [0.997, 1.012]` | `1.734e-3 [1.731, 1.737]e-3` (`1.73e-3`) | 0 | 1.021 |
+
+M0 on channel A converged with zero divergences on a 252-by-385 grid at one
+year and 508-by-385 at two years.
+
+## Fit diagnostics
+
+```bash
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
+  sgal_fit/diagnose_fit.py \
+  --data sgal_fit/results/time_domain_1yr/time_domain_arrays.npz \
+  --m1-dir sgal_fit/results/posterior_1yr_m1_parametric \
+  --m0-dir sgal_fit/results/posterior_1yr_m0 \
+  --output sgal_fit/results/diagnostics/1yr_m1_parametric.png
+```
+
+Six panels, plus a JSON summary of the same numbers:
+
+* **Whitening histogram.** `z^2 = w^2 / S_median` against `chi^2_1`. Squared
+  coefficients are used because the archive stores no signs; for a zero-mean
+  Gaussian the sign carries no calibration information.
+* **Whitening vs time.** The panel that matters for a year-long run: a
+  mis-phased, mis-scaled, or absent annual envelope shows up as a ramp or an
+  oscillation instead of a flat line at one. Each model gets its **own**
+  sampling band, because M0 is fitted on a strided grid and averages 64 times
+  fewer cells per row; against a single band its extra scatter reads as a model
+  defect when it is only a count difference.
+* **Whitening vs frequency**, **Galactic power vs time** (posterior against the
+  realized foreground, channel-count weighted so both sides are the same
+  quantity), **the `(A_gal, f_knee)` joint posterior**, and **the realized
+  foreground share**, which bounds the band where any component split is
+  identifiable at all.
+
+Deviations are reported in units of each model's own sampling sigma. The
+expected maximum over `n_time` rows is about 3 sigma.
+
+| Quantity | 1 yr | 2 yr | expected |
+| --- | --- | --- | --- |
+| M1 mean `z^2` | `1.00000` | `1.00002` | `1` |
+| M0 mean `z^2` | `0.99986` | `0.99986` | `1` |
+| M1 fraction `z^2 > 3.84` | `0.0502` | `0.0502` | `0.05` |
+| M1 max time-row deviation | `3.2 sigma` | `2.8 sigma` | `~3 sigma` |
+| M0 max time-row deviation | `2.8 sigma` | `3.1 sigma` | `~3 sigma` |
+| M1 max frequency-bin deviation | `6.1 sigma` | `5.6 sigma` | `~3 sigma` |
+
+M0 and M1 whiten equally well in time once each is compared against its own
+sampling scatter. The one genuine misfit is spectral: a handful of M1 bins
+below about `4e-4 Hz` sit at five to six sigma, at the low-frequency edge where
+the adaptive binning is finest and the foreground is steepest.
+
+## Component decomposition figure
 
 ```bash
 PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
   sgal_fit/make_posterior_ci_figure.py \
-  --m0-dir sgal_fit/results/posterior_time_domain_seed20260725_m0 \
-  --m1-dir sgal_fit/results/posterior_time_domain_seed20260725_surface_template_aligned \
-  --truth-data sgal_fit/results/time_domain_demo_seed20260725/time_domain_arrays.npz \
-  --galactic-template sgal_fit/results/foreground_template_calibration/seed20260725_template_64_smooth.npz \
-  --instrument-template sgal_fit/results/instrument_template_calibration/seed20260725_template_64_smooth.npz \
-  --output sgal_fit/results/posterior_time_domain_m0_m1_surface_template_ci.png
+  --data sgal_fit/results/time_domain_1yr/time_domain_arrays.npz \
+  --m1-dir sgal_fit/results/posterior_1yr_m1_parametric \
+  --m0-dir sgal_fit/results/posterior_1yr_m0 \
+  --output sgal_fit/results/diagnostics/1yr_components.png
 
 mkdir -p sgal_fit/build
 tectonic --outdir sgal_fit/build sgal_fit/docs/sgal_method.tex
 ```
 
+All reference curves are the **analytic** injected spectra converted with the
+archive's `psd_to_power`. That is exact and noise free, so it replaces the
+older choice between a single noisy realization and a Monte-Carlo calibration
+template; no `--galactic-template` or `--instrument-template` is needed any
+more. `psd_to_power_measured_ratio` in the data metrics is the end-to-end check
+that the conversion holds.
+
+Four panels: the decomposition itself (data, `M0` total, `M1` total, and the
+`M1` instrument and Galactic components, each with a 90% band against its
+analytic truth); total-spectrum recovery; component recovery restricted to
+where each component is at least 3% of the total; and the Galactic spectrum at
+the annual-envelope maximum and minimum against the stationary instrument.
+
+| Max \|log(posterior / truth)\| | 1 yr | 2 yr |
+| --- | --- | --- |
+| `M1` total | `0.035` | `0.022` |
+| `M0` total | `0.075` | `0.045` |
+| `M1` Galactic, where it is >= 3% of total | `0.017` | `0.022` |
+| `M1` instrument, where it is >= 3% of total | `0.155` | `0.117` |
+
+`M1` recovers the total to a few percent and the Galactic component to about
+2% over `1.2e-4` to `4.4e-3 Hz`. The instrument is the weakest component, off
+by up to 17% at low frequency where the foreground dominates — the same
+conclusion the coefficient-domain study reached, now on a real annual baseline.
+
+### M0: knots, not binning
+
+`M0` originally missed the total spectrum by a factor of two between `1e-3`
+and `4e-3 Hz`, right at the confusion knee. Two candidate causes were the
+stride-64 subsample and the ten log-spaced frequency knots. Running both
+changes separately on the same one-year realization settles it:
+
+| `M0` configuration | max \|log(total / truth)\| | mean `z^2` |
+| --- | --- | --- |
+| stride 64, knots `(8, 10)` | `0.657` (`1.93x`) | `0.9986` |
+| adaptive bins, knots `(8, 10)` | `0.649` (`1.91x`) | `0.9999` |
+| adaptive bins, knots `(16, 30)` | `0.075` (`1.08x`) | `0.9999` |
+
+**The knots were the whole story.** Adaptive binning alone changed the knee
+misfit by under two percent; it is still worth having, because it removes the
+64-fold data-volume gap against `M1` and does fix the pointwise calibration
+(`mean z^2` from `0.9986` to `0.9999`). Raising the knots to `(16, 30)` cut the
+misfit by a factor of nine at the same likelihood-grid cost, because the
+confusion knee is a near-vertical `tanh` cliff (`gamma = 1680`) that ten
+log-spaced knots simply cannot resolve.
+
+So an agnostic spline **can** follow the confusion knee; the earlier failure
+was resolution, not model class. `M1` is still better on the total (`0.035`
+against `0.075`), but by a factor of two rather than a factor of twenty, and
+`M1`'s real advantage is that it also returns a calibrated component split
+while `M0` returns only the sum. The defaults are now `(16, 30)` with adaptive
+binning; `--m0-knots-time` and `--m0-knots-freq` reproduce the old settings.
+
 ## Important interpretation notes
 
+* **WDM sidelobe leakage is negligible at the production settings, but check
+  it after changing `nt`.** The injected Galactic series has *exactly* zero
+  power above roughly `1e-2 Hz`, because the RCL `tanh` factor underflows, so
+  any Galactic power measured there is transform leakage from the `1e5` times
+  larger low-frequency foreground.  With the two WDM edge rows trimmed it is
+  about `1e-25` of the instrument level at one year with `nt = 256`, i.e.
+  absent.  At the much coarser `nt = 32` used by the old pilot it reaches
+  `3e-3`, and *without* trimming the edge rows it reaches a few percent.  The
+  parametric model cannot represent leakage at all, so re-measure this whenever
+  `nt` or the band changes.
+* **The parametric M1 needs an explicit initialization.** The free knee
+  frequency sits on a `tanh` cliff of width `1/gamma`, and NUTS started from
+  the prior collapses its step size long before it finds the mode: an early
+  run reported `A_gal = 1.1e-3`, `f_knee = 0.52 Hz`, and R-hat `750`, at a
+  log-likelihood `2.6e7` *below* the value at truth.  The fit is initialized
+  from the tabulated knee and a least-squares spline through the observed mean
+  log power.  A collapsed amplitude with a runaway knee is this failure mode,
+  not evidence against the model.
 * A posterior with zero divergences can still be scientifically wrong if the
   calibration surface, binning, or data provenance is mismatched.
 * The current M1 intervals are conditional on a fixed calibration template;
@@ -203,9 +484,17 @@ tectonic --outdir sgal_fit/build sgal_fit/docs/sgal_method.tex
   component split.
 * Do not compare a posterior to one noisy coefficient-power realization as if
   it were the true variance. Use an independent expected WDM variance surface.
-* The current time-domain simulator is a controlled pilot, not a full physical
-  LISA-year model. The next model-development step is time-varying
-  instrumental noise with posterior-predictive validation over multiple seeds.
+* The instrumental noise is stationary in both the simulator and `M1`. The next
+  model-development step is time-varying instrumental noise with
+  posterior-predictive validation over multiple seeds.
+* **Results from before 2026-07-28 used a mis-normalized injection.**
+  `_colored_series` realized twice the requested one-sided PSD, because both
+  the real and imaginary draws were given the full `n S / (2 dt)` variance
+  instead of half of it each. Both components were scaled equally, so component
+  *ratios*, `A_gal` against a calibrated template, and every whitening check
+  remain valid; only comparisons against an absolute analytic PSD were wrong.
+  The pilot's `dt = 1 s` hid the factor entirely.
+  `test_time_domain_demo.py` now pins the injected PSD.
 
 ## Where to read next
 

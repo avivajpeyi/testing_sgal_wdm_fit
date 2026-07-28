@@ -30,9 +30,15 @@ with a Time--Frequency P-spline Model}
 We study
 \(\Stot,c(t,f)=\Snoise,c(t,f)+\Sgal(t,f)\).
 M0 models only the total surface.  M1 uses stationary channel spectra plus one
-shared, fixed-orbit Galactic term.  The goal is a time-domain simulation whose
-WDM coefficients test total-spectrum prediction and component recovery
-separately.
+shared Galactic term carrying the known annual modulation, in either a
+calibrated-template or a fully parametric form.  The simulations now span a
+real one- and two-year baseline, so the Digman \& Cornish annual harmonics sit
+at their physical periods rather than being compressed into a short pilot
+segment.  On one year the parametric M1 recovers the injected Galactic
+amplitude and knee frequency to \(0.2\%\) and \(0.1\%\), with calibrated
+whitening.  We report total-spectrum and component recovery separately, and
+document two effects that are invisible to a posterior but decisive for a
+marginal likelihood.
 \end{abstract}
 
 \section{Data model and estimand}
@@ -172,10 +178,33 @@ residual foreground depends on how many binaries have been resolved and
 subtracted.  Therefore the tabulated spectrum is a simulation baseline, not an
 automatically valid production prior.
 
-For the present study all template parameters are fixed and only
-\(\log A_{\mathrm{gal}}\) is inferred.  We do not add a Galactic discrepancy
-spline: allowing flexible spectra for both additive components would recreate
-the original non-identifiability.
+Two M1 variants are used.  In the \emph{calibrated-surface} form all template
+parameters are fixed and only \(\log A_{\mathrm{gal}}\) is inferred.  In the
+\emph{parametric} form the analytic spectrum itself is the model and the knee
+frequency is free,
+\begin{equation}
+  \Sgal(t,f)=A_{\mathrm{gal}}\,r(t)\,G(f;f_{\mathrm{knee}}),
+  \label{eq:parametric-galactic}
+\end{equation}
+with \((\alpha,\beta,\kappa,\gamma)\) and the annual harmonics held at their
+tabulated values.  We do not add a Galactic discrepancy spline: allowing
+flexible spectra for both additive components would recreate the original
+non-identifiability.
+
+Because the likelihood compares a mean per-channel variance in each
+power/count bin, the analytic spectrum must be averaged over the WDM channels
+inside a bin rather than evaluated at the bin centre.  The spectrum falls as
+\(f^{-7/3}\) and then through a near-vertical \(\tanh\) edge, so this is not a
+cosmetic distinction at the wide low-frequency bins.
+
+The free knee frequency sits on that edge, whose width is \(1/\gamma\).
+Sampling it from the prior collapses the NUTS step size long before the mode is
+found: an early run reported \(A_{\mathrm{gal}}=1.1\times10^{-3}\),
+\(f_{\mathrm{knee}}=0.52\,\mathrm{Hz}\) and \(\hat R=750\) at a log likelihood
+\(2.6\times10^{7}\) \emph{below} its value at the injected parameters.  The
+fit is therefore initialised at the tabulated knee and at a least-squares
+spline through the observed mean log power.  A collapsed amplitude with a
+runaway knee is this failure mode, not evidence against the model.
 
 \subsection{Annual modulation}
 
@@ -215,25 +244,43 @@ The two models are:
     \toprule
     Stage & Instrumental component & Galactic component \\
     \midrule
-    M0 & free total log-P-spline, independently by channel & not separated \\
-    M1 & stationary frequency P-spline in each of A/E/T & one shared fixed \(T_{\rm gal}(t,f)\), free amplitude \\
+    M0 & free total log-P-spline, per channel & not separated \\
+    M1-T & stationary frequency P-spline in A/E/T & shared fixed \(T_{\rm gal}(t,f)\), free amplitude \\
+    M1-P & stationary frequency P-spline in A/E/T & analytic \(r(t)G(f;f_{\rm knee})\), free \(A_{\rm gal}\), \(f_{\rm knee}\) \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-For M1, the posterior uses the likelihood above with spline roughness priors
-and a Gaussian prior on \(\log A_{\rm gal}\):
+For M1 the prior on the instrumental spline coefficients combines a broad
+scale with the roughness penalty into a single proper Gaussian,
 \begin{align}
-  \bm{\theta}_c\mid\phi_{f,c}
-    &\sim \Normal\!\left(\bm{\mu}_{\theta,c},
-      (\phi_{f,c}\bm{P}_f+\epsilon\bm{I})^{-1}\right),\\
-  \log A_{\mathrm{gal}}&\sim \Normal(\mu_A,\sigma_A^2).
+  \bm{\theta}_c
+    &\sim \Normal\!\left(\bm{0},
+      (\sigma_\theta^{-2}\bm{I}+\lambda\bm{P}_f)^{-1}\right),\\
+  \log A_{\mathrm{gal}}&\sim \Normal(0,\sigma_A^2),\qquad
+  f_{\mathrm{knee}}\sim \mathrm{LogNormal}(\log f_{\mathrm{knee}}^{\star},
+    \sigma_{\rm knee}^2),
   \label{eq:priors}
 \end{align}
+with \(\sigma_\theta=8\), \(\lambda=2\), \(\sigma_A=2\) and
+\(\sigma_{\rm knee}=0.5\).
+
+Writing the roughness term as an unnormalised likelihood factor instead, as is
+common when only the posterior is wanted, multiplies the prior by
+\(\exp(-\tfrac12\lambda\bm{\theta}^{\trans}\bm{P}_f\bm{\theta})\) without
+dividing by its normalising constant.  This leaves every posterior ratio
+unchanged but shifts the marginal likelihood by
+\(\tfrac12 N_c\log\lvert\bm{I}+\sigma_\theta^{2}\lambda\bm{P}_f\rvert\),
+which is \(34.2\) nats over three channels here.  The correction is included
+explicitly; without it M1 would carry a spurious penalty of that size against
+M0, whose prior is already normalised.
+
 The numerical widths in Eq.~\eqref{eq:priors} must be chosen through
 prior-predictive simulations in physical or coefficient-variance units.
 In particular, a smoothing precision has no useful interpretation until it is
-translated into pointwise prior variation of the PSD.
+translated into pointwise prior variation of the PSD.  Section~\ref{sec:evidence}
+shows that this is not merely good practice: for a marginal likelihood these
+widths are the answer.
 
 \section{Validation requirements}
 
@@ -264,54 +311,283 @@ entire foreground surface and the instrumental component must be checked.
 
 \section{M0--M1 comparison and time-domain pilot}
 
-The standalone code first checks the models on controlled WDM coefficients,
-then synthesizes three time series, applies the package WDM transform, and
-persists calibrated powers.  The current time-domain pilot uses
-\(4{,}194{,}304\) samples, \(\Delta t=1\,\mathrm{s}\), and reaches
-\(1.03\times10^{-4}\)--\(0.1\,\mathrm{Hz}\).  M0 fits each total surface
-independently.  M1 fits one stationary \(\Snoise,c(f)\) per channel and one
-common \(A_{\rm gal}T_{\rm gal}(t,f)\).  The displayed quantities are calibrated WDM
-variances.
+The standalone code synthesizes three time series, applies the package WDM
+transform, and persists calibrated powers over
+\(1.01\times10^{-4}\)--\(0.1\,\mathrm{Hz}\).  M0 fits each total surface
+independently.  M1 fits one stationary \(\Snoise,c(f)\) per channel plus the
+shared Galactic term.  The displayed quantities are calibrated WDM variances.
 
-M0 is the total-variance benchmark. M1 can improve total prediction by using
+M0 is the total-variance benchmark.  M1 can improve total prediction by using
 known orbital structure, but its component recovery must be judged from its
 posterior intervals rather than from the total spectrum alone.
 
+\subsection{Observation baseline and grid}
+
+An earlier pilot used \(4{,}194{,}304\) samples at \(\Delta t=1\,\mathrm{s}\),
+\(48.5\) days, with one full annual cycle compressed into that span.  The
+annual harmonics then had the right shape but the wrong time axis, and the
+modulation available to the fit spanned only \(0.90\)--\(1.24\) against
+\(0.25\)--\(1.74\) over a real year.  The runs reported here use a physical
+baseline.
+
+The WDM channel spacing is \(\Delta f = n_t/(2T)\), so the number of channels
+in the analysis band is \(2T(f_{\max}-f_{\min})/n_t\) and the total number of
+in-band cells is \(\approx 0.2\,T\) \emph{independently} of \(\Delta t\) and
+\(n_t\).  Two consequences set the configuration.  First, \(\Delta t = 5\,
+\mathrm{s}\) places the Nyquist frequency exactly at the \(0.1\,\mathrm{Hz}\)
+band edge, costing five times fewer samples than \(\Delta t=1\,\mathrm{s}\)
+while discarding nothing.  Second, \(n_t\) trades time resolution against
+channel count at fixed total cost: \(n_t=256\) over one year and \(n_t=512\)
+over two both give \(1.43\)-day pixels and \(24{,}630\) channels, which
+resolves the \(k=1\ldots5\) annual harmonics comfortably.
+
+\subsection{Injection normalisation}
+
+The calibrated power convention is a PSD in units of \(2\Delta t\), since the
+per-frequency calibration \(K_m\) is the mean squared coefficient of a
+unit-variance white series.  A parametric Galactic model must be converted
+accordingly before it is added to the instrumental spline.
+
+Establishing that conversion exposed a normalisation error in the injection
+itself.  Drawing a coloured series for the \texttt{irfft} convention
+\(S(f_k)=(2\Delta t/n)\lvert X_k\rvert^2\) requires
+\(\mathbb{E}\lvert X_k\rvert^2 = nS/(2\Delta t)\) at interior frequencies,
+shared between the independent real and imaginary parts.  Assigning that full
+variance to \emph{each} part realises twice the requested one-sided PSD.  Both
+components were scaled equally, so component ratios, amplitudes fitted against
+a calibrated template, and every whitening check remained valid; only
+comparisons against an absolute analytic spectrum were affected.  The earlier
+pilot's \(\Delta t=1\,\mathrm{s}\) made the factor exactly unity and hid it
+entirely.  The archives now record a measured end-to-end ratio between the
+realised instrumental power and the analytic injection, which is \(0.9995\)
+and \(1.0001\) for the one- and two-year runs.
+
+Because that conversion is verified, all reference curves below are the
+\emph{analytic} injected spectra rather than a single noisy realisation or a
+Monte-Carlo template, removing an earlier ambiguity about which reference to
+compare against.
+
+\subsection{Transform leakage}
+
+The injected Galactic series has identically zero power above roughly
+\(10^{-2}\,\mathrm{Hz}\), where the \(\tanh\) factor underflows, so any
+Galactic power measured there is transform leakage from the \(10^5\) times
+larger low-frequency foreground.  With the two WDM edge rows removed it is
+\(\sim10^{-25}\) of the instrumental level at one year with \(n_t=256\), that
+is, absent.  At the much coarser \(n_t=32\) of the old pilot it reaches
+\(3\times10^{-3}\), and without trimming the edge rows a few percent.  The
+parametric model cannot represent leakage at all, so this must be re-measured
+whenever \(n_t\) or the band changes.
+
 \subsection{Posterior-band result}
 
-The converged two-chain pilot uses 300 warmup and 300 retained draws. M0 uses
-a 410-frequency diagnostic grid. M1 uses 365 adaptive power/count bins
-allocated by the package pilot log-PSD routine. A foreground-only calibration
-ensemble (64 independent time-domain realizations) provides
-\(T_{\rm gal}(t,f)\), independently of the fitted realization. With the full
-template, the fresh-realization posterior is
-\(A_{\rm gal}=1.005^{+0.013}_{-0.014}\) (5--95\%), with zero divergences and
-maximum \(\hat R=1.010\). In contrast, a separable \(G(f)r(t)\) approximation
-gave a persistent roughly 5\% amplitude offset. This is a validation pilot,
-not a production prior: template uncertainty and coverage across seeds remain
-to be quantified.
+All fits use two chains, 300 warmup and 300 retained draws for M1 and 500 each
+for M0, with \(\sim356\) adaptive power/count bins allocated by the package
+pilot log-PSD routine.  The injected amplitude is \(A_{\rm gal}=1\); the
+injected knee is the tabulated value for the run duration and therefore
+differs between the one- and two-year rows.  Intervals are 5--95\%.
+
+\begin{table}[ht]
+  \centering
+  \small
+  \caption{Galactic parameter recovery.  All fits had zero divergences.}
+  \label{tab:recovery}
+  \begin{tabular}{@{}llll@{}}
+    \toprule
+    Fit & \(A_{\rm gal}\) & \(f_{\rm knee}\)/mHz (injected) & \(\max\hat R\)\\
+    \midrule
+    1\,yr, M1-P & \(1.002\,[0.994,1.010]\) & \(2.148\,[2.144,2.151]\) \((2.15)\) & 1.014\\
+    1\,yr, M1-T & \(0.996\,[0.991,1.001]\) & fixed & 1.018\\
+    2\,yr, M1-P & \(1.005\,[0.997,1.012]\) & \(1.734\,[1.731,1.737]\) \((1.73)\) & 1.021\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Against the analytic injection, the maximum absolute log ratio over the band
+is \(0.035\) (1\,yr) and \(0.022\) (2\,yr) for the M1 total, \(0.017\) and
+\(0.022\) for the Galactic component where it exceeds 3\% of the total, and
+\(0.155\) and \(0.117\) for the instrumental component over the corresponding
+band.  The instrument remains the weakest component at low frequency where the
+foreground dominates, reproducing on a real annual baseline the conclusion of
+the earlier coefficient-domain study.
+
+\subsection{Whitening}
+
+Because the archives store squared coefficients, whitening is scored with
+\(z^2=w^2/\hat S\) against \(\chi^2_1\); for a zero-mean Gaussian the sign
+carries no calibration information.  M1 gives mean \(z^2 = 1.00000\) and
+\(1.00002\) at one and two years, with \(5.02\%\) of cells above \(3.84\)
+against the nominal \(5\%\).
+
+Deviations must be quoted against each model's own sampling scatter: a mean of
+\(N\) independent \(\chi^2_1\) draws has standard deviation \(\sqrt{2/N}\), and
+M0 on a subsampled grid averages far fewer cells per time row than M1.  On that
+footing the largest time-row deviations are \(3.2\sigma\) and \(2.8\sigma\) for
+M1 and \(2.8\sigma\) and \(3.1\sigma\) for M0, against \(\approx3\sigma\)
+expected for the maximum over \(252\)--\(508\) rows.  M0 and M1 therefore
+whiten equally well in time.  The one genuine misfit is spectral: a few M1 bins
+below \(4\times10^{-4}\,\mathrm{Hz}\) sit at five to six sigma, at the
+low-frequency edge where the binning is finest and the foreground steepest.
+
+\subsection{M0 resolution, not model class}
+
+M0 initially missed the total spectrum by a factor of two between \(10^{-3}\)
+and \(4\times10^{-3}\,\mathrm{Hz}\), at the confusion knee.  Two candidate
+causes were a stride-64 frequency subsample and ten log-spaced frequency knots.
+Running the changes separately settles it: adaptive binning alone moved the
+knee misfit from \(0.657\) to \(0.649\) in maximum absolute log ratio, while
+raising the knots to \((16,30)\) moved it to \(0.075\), at the same
+likelihood-grid cost.  The knee is a near-vertical \(\tanh\) edge with
+\(\gamma=1680\), which ten log-spaced knots cannot resolve.
+
+An agnostic spline can therefore follow the confusion knee; the earlier failure
+was resolution, not model class.  M1 remains better on the total (\(0.035\)
+against \(0.075\) at one year, \(0.022\) against \(0.045\) at two), by a factor
+of two rather than of twenty.  Its substantive advantage is that it also
+returns a calibrated component split, where M0 returns only the sum.  Adaptive
+binning is still adopted, because it removes the 64-fold data-volume gap
+against M1 and does improve pointwise calibration (mean \(z^2\) from
+\(0.9986\) to \(0.9999\)).
+
+\subsection{Matching the two models}
+
+Four things must agree before an M0/M1 comparison is meaningful: the
+time--frequency mask, the coefficient-variance calibration, the adaptive bin
+partition, and the channel set.  The first three are shared by construction.
+The fourth is not: M0 fits one channel while M1 defaults to all of A/E/T, and
+because M1 shares \(A_{\rm gal}\) and \(f_{\rm knee}\) across channels its
+A-channel Galactic component borrows strength from E and T, which M0 cannot do.
+
+Restricting M1 to channel A is the matched control.  It widens the
+\(A_{\rm gal}\) interval from \(0.0152\) to \(0.0234\) and the
+\(f_{\rm knee}\) interval from \(0.0069\) to \(0.0111\,\mathrm{mHz}\), a factor
+of about \(1.5\), short of the \(\sqrt3\) an independent-data argument predicts
+because the instrumental splines stay per-channel.  Total-spectrum recovery is
+unchanged at \(0.034\) against \(0.035\), since the A-channel total is
+dominated by A's own instrumental spline either way.  The M0/M1 total
+comparison above is therefore not an artefact of the channel asymmetry; the
+extra channels buy Galactic \emph{parameter} precision, which is exactly where
+M0 has no counterpart.
 
 \begin{figure}[htbp]
   \centering
-  \IfFileExists{posterior_time_domain_m0_m1_surface_template_ci.png}{%
-    \includegraphics[width=\linewidth]{posterior_time_domain_m0_m1_surface_template_ci.png}%
+  \IfFileExists{diagnostics/1yr_components.png}{%
+    \includegraphics[width=\linewidth]{diagnostics/1yr_components.png}%
   }{%
     \fbox{\parbox{0.92\linewidth}{\centering
-      Generate the posterior comparison figure using the command in the README.
+      Generate the component figure using the command in the README.
     }}%
   }
-  \caption{Posterior-band comparison using the independently calibrated full
-  WDM Galactic template. Shaded
-  regions and dotted bounds are pointwise 90\% posterior credible intervals.
-  Top: M0 and M1 total A-channel spectra. Middle: M1 shared Galactic and
-  A-channel instrumental components. The component-spectrum vertical range is
-  restricted to the instrumental-relevant regime. Bottom: M1 component-to-
-  reference recovery ratios; the Galactic curve is shown only where its
-  reference power exceeds 3\% of the instrumental reference. Dashed curves are
-  independent WDM-space variance references. The M0 diagnostic uses a
-  410-frequency reduced grid; M1 uses adaptive power/count frequency bins.}
+  \caption{One-year component decomposition, channel A.  Shaded regions are
+  pointwise 90\% posterior credible intervals; dashed curves are the analytic
+  injected components converted into calibrated WDM units.  Left: binned data,
+  M0 and M1 totals, and the M1 instrumental and Galactic components.  Top
+  right: total-spectrum recovery.  Middle right: component recovery, each
+  component shown only where it exceeds 3\% of the total.  Bottom right: the
+  Galactic spectrum at the annual-envelope maximum and minimum against the
+  stationary instrument, the separation on which the component split rests.}
   \label{fig:posterior-ci}
 \end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{diagnostics/1yr_m1_parametric.png}{%
+    \includegraphics[width=\linewidth]{diagnostics/1yr_m1_parametric.png}%
+  }{%
+    \fbox{\parbox{0.92\linewidth}{\centering
+      Generate the diagnostics figure using the command in the README.
+    }}%
+  }
+  \caption{One-year fit diagnostics.  Top: the \(z^2\) histogram against
+  \(\chi^2_1\), and mean \(z^2\) per time row and per frequency bin.  Each
+  model carries its own \(\pm2\sigma\) sampling band, since M0 averages far
+  fewer cells per row than M1 and against a single band its extra scatter would
+  read as a model defect rather than a count difference.  Bottom: the recovered
+  annual modulation against the realised Galactic power, the
+  \((A_{\rm gal},f_{\rm knee})\) joint posterior against the injected values,
+  and the realised foreground share that bounds where any component split is
+  identifiable.}
+  \label{fig:diagnostics}
+\end{figure}
+
+\section{Marginal likelihood and model comparison}
+\label{sec:evidence}
+
+The evidence is estimated by stepping stone: independent NUTS runs on a
+temperature ladder \(0=\beta_0<\cdots<\beta_K=1\) tempering only the
+likelihood, with
+\begin{equation}
+  \log Z=\sum_{k=0}^{K-1}
+  \log \mathbb{E}_{\beta_k}\!\left[\mathcal{L}^{\,\beta_{k+1}-\beta_k}\right].
+  \label{eq:stepping-stone}
+\end{equation}
+Running the same sum with draws from the upper rung gives a reverse estimate
+with the same limit; their discrepancy is the ladder diagnostic used below.
+Since M0's A/E/T fits are independent, its evidence is the sum of three
+separately aggregated log evidences, over the same data M1 sees jointly.  The
+two likelihoods are the same power/count form up to the same data-only
+constant, so those constants cancel in the ratio.
+
+\subsection{The ladder must be geometric}
+
+A power ladder from the prior fails at its first rung.  With \(\sim2.7\times
+10^{5}\) data cells, a draw from a broad spline prior gives an astronomically
+poor fit, so the prior spread of \(\log\mathcal{L}\) is enormous and the first
+increment is decided by the single most fortunate draw.  For M1 a 31-rung power
+ladder gave a forward--reverse discrepancy of \(1.3\times10^{5}\) nats.
+
+Accuracy requires \(\Delta\beta_k\,\mathrm{sd}_{\beta_k}(\log\mathcal{L})
+\lesssim1\), and the tempered spread falls roughly as \(1/\beta\), so a
+constant \emph{ratio} between rungs controls the increment throughout.  A
+49-rung ladder log-spaced from \(\beta_{\min}=10^{-12}\) to 1 reduced the M1
+discrepancy to \(-3.3\) nats with a bootstrap standard error of \(1.1\), the
+worst single rung contributing \(1.2\).  The \(\beta=0\) endpoint is retained
+so Eq.~\eqref{eq:stepping-stone} still telescopes; its increment is then
+\(-0.02\) nats rather than dominant.
+
+\subsection{Two constants that are priors}
+
+M0's ladder failed for a deeper reason.  The estimator configuration carries a
+weak precision on the penalty null space and a ridge term guarding the
+eigen-scale against division by zero.  Both enter as
+\(1/\sqrt{\cdot}\) prior standard deviations on \(\log S\), and at their
+defaults they permit \(100\) and \(1000\) respectively, so a priori
+\(S\sim e^{\pm1000}\).  Prior draws then reach
+\(\log\mathcal{L}\sim-10^{301}\), and tempering from the prior would need
+\(\beta_{\min}\sim10^{-98}\) merely to tame the largest draw.
+
+This is invisible to every posterior in this note, because the data pin those
+directions immediately.  It is nonetheless the marginal likelihood, which is
+entirely a statement about prior volume.  We therefore set both constants so
+that the prior standard deviation on \(\log S\) is \(20\), chosen because the
+calibrated data span \(\log S\) over about \(17\) nats and \(20\) covers that
+at under one sigma.  The posterior is unchanged --- the largest pointwise log
+ratio against the previous configuration is \(3\%\), with a root-mean-square of
+\(0.02\%\), within run-to-run Monte-Carlo noise --- while the prior
+\(\log\mathcal{L}\) improves by \(286\) orders of magnitude, from
+\(-5\times10^{301}\) to \(-1.7\times10^{15}\), bringing \(\beta_{\min}\) to a
+reachable \(10^{-17}\).
+
+\subsection{Status and caveats}
+
+At the time of writing the corrected ladders (90 rungs,
+\(\beta_{\min}=10^{-18}\), for M1 and for each M0 channel) are still running;
+\(\log Z_{M1}=1.00893693\times10^{7}\pm1.1\) is established on the earlier
+ladder.  Two caveats will apply to any reported \(\log B_{10}\).
+
+First, M1 conditions on a fixed smoothing \(\lambda=2\) while M0 integrates
+over its smoothing hyperparameters.  That is not a like-for-like integration:
+M1 incurs no Occam penalty for a value chosen by hand.
+
+Second, and unavoidably, the result is a statement about the priors in
+Eq.~\eqref{eq:priors} and about the \(\log S\) prior width above, none of which
+were selected with a marginal likelihood in mind.  The comparison is also
+strongly shaped by dimension --- M1 has 44 free parameters against M0's
+\(\sim682\) per channel --- so a sensitivity table over the smoothing and over
+the prior widths is a prerequisite for quoting a Bayes factor, not an optional
+refinement.  A held-out predictive score, for instance fitting the first year
+of the two-year run and scoring the second, remains the comparison that does
+not depend on prior volume at all.
 
 \begin{thebibliography}{9}
 

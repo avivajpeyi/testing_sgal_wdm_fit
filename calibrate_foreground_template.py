@@ -15,13 +15,7 @@ from pathlib import Path
 import numpy as np
 from wdm_transform import TimeSeries
 
-from tv_pspline_psd.datasets.lisa_tdi import (
-    digman_cornish_power_modulation,
-    lisa_galactic_confusion_psd,
-    lisa_instrument_psd,
-)
-
-from time_domain_demo import _colored_series
+from time_domain_demo import FREQUENCY_BAND, _colored_series, injection
 
 
 def run(data_path: Path, output_path: Path, *, n_realizations: int = 16,
@@ -32,26 +26,17 @@ def run(data_path: Path, output_path: Path, *, n_realizations: int = 16,
     if component not in {"galactic", "instrument"}:
         raise ValueError("component must be 'galactic' or 'instrument'")
     data = np.load(data_path)
-    n = int(data["time_series"].shape[-1])
+    n = int(data["n_samples"])
     dt = float(data["dt"])
     nt = int(data["nt"])
+    years = float(data["years"])
     frequency = np.asarray(data["frequency_hz"], dtype=float)
     calibration = np.asarray(data["calibration"], dtype=float)
     rng = np.random.default_rng(seed)
 
-    fft_frequency = np.fft.rfftfreq(n, dt)
-    instrument = lisa_instrument_psd(np.maximum(fft_frequency, 1.0e-6))
-    galactic = lisa_galactic_confusion_psd(
-        np.maximum(fft_frequency, 1.0e-6), tobs_key="1yr"
-    )
-    scale = float(np.median(instrument + galactic))
-    instrument /= scale
-    galactic /= scale
-    phase = np.arange(n) / n
-    modulation = digman_cornish_power_modulation(
-        phase, channel="A", tobs_key="1yr", n_year_cycles=1.0
-    )
-    modulation /= np.mean(modulation)
+    # Reuse the generator's injection so the template can never drift from the
+    # duration, normalization, and modulation used to make the data.
+    _, instrument, galactic, modulation, _ = injection(n, dt, years)
 
     accumulator = np.zeros((int(data["time_grid"].size), frequency.size), dtype=float)
     for _ in range(n_realizations):
@@ -62,7 +47,7 @@ def run(data_path: Path, output_path: Path, *, n_realizations: int = 16,
         wdm = TimeSeries(series[None, :], dt).to_wdm(nt=nt)
         coeffs = np.asarray(wdm.coeffs)[0]
         wdm_frequency = np.asarray(wdm.freq_grid)
-        keep = (wdm_frequency >= 1.0e-4) & (wdm_frequency <= 1.0e-1)
+        keep = (wdm_frequency >= FREQUENCY_BAND[0]) & (wdm_frequency <= FREQUENCY_BAND[1])
         if not np.allclose(wdm_frequency[keep], frequency):
             raise RuntimeError("foreground calibration WDM grid does not match inference data")
         accumulator += coeffs[:, keep] ** 2 / calibration[None, :]
