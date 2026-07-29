@@ -66,9 +66,10 @@ The scripts form one pipeline; run them in this order (each stage's README
 section below has the exact command):
 
 ```
-time_domain_demo.py                  simulate A/E/T, WDM-transform, calibrate powers
-        |
-        v
+time_domain_demo.py                  analytic separable foreground  ---.
+realistic_data.py                    anisotropic LISA response       ---+--> archive
+        |                                                               |
+        v                                                       (same schema)
 calibrate_foreground_template.py     average N foreground-only realizations -> T_gal(t,f)
         |
         v
@@ -79,6 +80,7 @@ posterior_time_domain.py             fit M0 (agnostic total) and M1 (template or
         |
         +--> make_posterior_ci_figure.py   component decomposition figure
         +--> diagnose_fit.py               whitening + modulation + joint-posterior panels
+        +--> plot_realistic.py             anisotropic dataset + M0 null failure
         +--> run_evidence_ladder.py  -->   stepping_stone.py   (marginal likelihood, log BF)
 ```
 
@@ -193,6 +195,118 @@ File by file, with links to the current implementation:
 * Tests live in `tests/`, one file per module exercised:
   `test_model.py`, `test_demo_m0.py`, `test_time_domain_demo.py`,
   `test_stepping_stone.py`.
+
+## Realistic anisotropic-response data
+
+`time_domain_demo.py` uses an analytic *separable* foreground: a tabulated
+scalar annual envelope applied identically to A/E/T. `realistic_data.py`
+replaces it with the real thing,
+
+```text
+S_c(t, f) = N_c(t, f) + R_c(t, f) * S_h(f)
+```
+
+where `R_c` is the AET response kernel obtained by integrating a Milky Way
+density skymap against the true anisotropic single-link response on Keplerian
+orbits, and `N_c` comes from the analytic OMS and test-mass models through the
+matching TDI transfer functions. The annual modulation is now a *consequence*
+of the orbit and the sky distribution.
+
+```bash
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
+  sgal_fit/realistic_data.py \
+  --years 1.0 --nt 256 --map-nside 16 \
+  --output-dir sgal_fit/results/realistic_1yr
+```
+
+Needs the `backgrounds` package (`uv pip install backgrounds`); `healpy`,
+`lisaorbits` and `lisagwresponse` come with it. One year takes about 35 s.
+
+The archive uses the same schema as `time_domain_demo.py`, so
+`posterior_time_domain.py` reads it unchanged, and it additionally stores
+`galactic_target` and `noise_target`: the exact injected surfaces, which make
+the truth comparison unambiguous.
+
+| Property | analytic | anisotropic response |
+| --- | --- | --- |
+| annual modulation range | `7.0` (tabulated) | `3.30` (from the orbit) |
+| A/E modulation phase | identical | slightly offset |
+| T-channel foreground | same as A | `5.9e-6` of A (near-null) |
+| instrument TDI nulls | none | deep, above `2e-2 Hz` |
+| foreground / instrument peak | ~`60` | `13.2` |
+
+### Things that will bite you
+
+* **`lmin` must be positive.** The density-map line-of-sight integral divides
+  by distance; `lmin=0` returns an all-NaN map that then propagates silently
+  through `np.sqrt`.
+* **Score the synthesis with a mean, not a median.** A single realization's
+  coefficient power is `chi^2_1` about its target and the median of `chi^2_1`
+  is `0.4549` of its mean, so a median reads as a spurious factor of two.
+* **The WDM calibration enters as `1/K`.** Estimating it from one white channel
+  gives only `nt` samples per frequency, and Jensen biases the reciprocal high
+  by about `2/nt` — 6% at `nt=32`. The generator accumulates >=1024 samples.
+  The same bias sits at the `0.8%` level in `time_domain_demo.py` at `nt=256`.
+* **Physical scaling versus the `1e-30` log floor.** Real TDI spectra are
+  ~`1e-40`, and the inference guards its logs with an absolute `1e-30` floor.
+  Unnormalized, that clamps the binning pilot flat (log range `17.6` -> `0.5`).
+  The generator divides by a recorded `psd_scale`; the floor itself is still
+  scale dependent and is a trap for any future physically-scaled archive.
+
+### M0 on it: fine below the nulls, blind above
+
+```bash
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
+  sgal_fit/posterior_time_domain.py \
+  --data sgal_fit/results/realistic_1yr/time_domain_arrays.npz \
+  --output-dir sgal_fit/results/posterior_realistic_1yr_m0_A \
+  --model m0 --m0-channel 0 --n-warmup 500 --n-samples 500
+
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
+  sgal_fit/plot_realistic.py \
+  --data sgal_fit/results/realistic_1yr/time_domain_arrays.npz \
+  --m0-dir sgal_fit/results/posterior_realistic_1yr_m0_A \
+  --output sgal_fit/results/diagnostics/realistic_1yr.png
+```
+
+M0 converges (0 divergences, R-hat `0.999`) on a 252-by-894 grid — the adaptive
+partition grew from 356 bins because the confusion knee needs finer resolution.
+
+| Band [Hz] | rms log ratio | max \|log\| |
+| --- | --- | --- |
+| `1e-4` – `1e-2` | 0.10–0.11 | 0.38 |
+| `1e-2` – `2e-2` | 0.149 | 0.515 |
+| `2e-2` – `4e-2` | 1.1–1.3 | 7.90 |
+| `5.5e-2` – `6.5e-2` | 4.67 | 11.85 |
+| `8e-2` – `1e-1` | 1.269 | 4.25 |
+
+Below `2e-2 Hz` M0 is excellent across the whole confusion region. Above it the
+fit misses by up to `1e5`: at `6.02e-2 Hz` it returns `4.28` where the data is
+`4.3e-5`. Those are the **TDI transfer nulls** — near-zeros several orders deep
+and narrow in log-frequency, which a smooth log-P-spline cannot represent. The
+old analytic instrument spectrum has structure but no zeros, so this was
+invisible until the response was computed properly.
+
+**Aggregate whitening does not catch it.** Mean `z^2 = 1.00003` because the null
+channels are 0.4% of cells; the frequency-resolved deviation is `319 sigma`.
+
+Use `--fmax` to keep the nulls out of the likelihood:
+
+```bash
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
+  sgal_fit/posterior_time_domain.py \
+  --data sgal_fit/results/realistic_1yr/time_domain_arrays.npz \
+  --output-dir sgal_fit/results/posterior_realistic_1yr_m0_A_band \
+  --model m0 --m0-channel 0 --fmax 2e-2 --n-warmup 500 --n-samples 500
+```
+
+| M0 on realistic data | rms log (below `2e-2`) | max \|log\| | frac `z^2>3.84` |
+| --- | --- | --- | --- |
+| full band | 0.1285 | 0.515 | 0.0592 |
+| `--fmax 2e-2` | **0.1008** | **0.358** | **0.0500** |
+
+Restricting the band improves the fit inside the confusion region and restores
+exact tail calibration, because the nulls no longer pull on the shared spline.
 
 ## Repository and environment
 

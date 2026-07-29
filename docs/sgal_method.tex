@@ -21,7 +21,7 @@
 
 % Code links pin a commit so line numbers cannot drift under this note; a
 % later commit needs a new hash here, not a moving branch reference.
-\newcommand{\CodeBase}{https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/37c167b}
+\newcommand{\CodeBase}{https://github.com/avivajpeyi/testing_sgal_wdm_fit/blob/55c5db9}
 \newcommand{\Code}[2]{\href{\CodeBase/#1}{\texttt{#2}}}
 
 % Generated figures live in sgal_fit/results.  The conditional keeps the note
@@ -357,7 +357,7 @@ explicitly as
 \Code{posterior_time_domain.py\#L40-L53}{\_proper\_roughness\_prior,
 posterior\_time\_domain.py L40-53}, verified by a unit test comparing it against an explicit
 \texttt{MultivariateNormal} log density at
-\Code{test_stepping_stone.py\#L58}{test\_stepping\_stone.py, L58}; without it M1
+\Code{tests/test_stepping_stone.py\#L58}{tests/test\_stepping\_stone.py, L58}; without it M1
 would carry a spurious penalty of that size against M0, whose prior is
 already normalised.
 
@@ -639,6 +639,140 @@ M0 has no counterpart.
   binning near the confusion knee rather than an artifact of the one-year
   baseline.}
   \label{fig:diagnostics-2yr}
+\end{figure}
+
+\section{Anisotropic-response simulation}
+\label{sec:realistic}
+
+Everything above uses the separable analytic foreground of
+Eq.~\eqref{eq:galactic-factorization}, in which the annual modulation is a
+tabulated scalar envelope applied identically to A, E and T.  That is a
+controlled test but it cannot exhibit the two features a real analysis must
+face: a foreground whose time dependence follows from the orbit sweeping an
+anisotropic sky, and an instrument spectrum carrying the TDI transfer nulls.
+\Code{realistic_data.py}{realistic\_data.py} replaces it with
+
+\begin{equation}
+  S_c(t,f)=N_c(t,f)+R_c(t,f)\,S_h(f),
+  \label{eq:anisotropic}
+\end{equation}
+
+where \(R_c\) is the diagonal of the AET response kernel obtained by
+integrating a Milky Way density skymap against the true single-link response on
+Keplerian orbits, \(S_h\) is the Galactic strain spectrum, and \(N_c\) comes
+from the analytic OMS and test-mass models through the matching TDI transfer
+functions.  Nothing about the modulation is put in by hand.
+
+The resulting dataset (Figure~\ref{fig:realistic}) differs from the analytic
+one in three ways that matter.  The annual envelope spans a factor \(3.30\) and
+A and E are slightly out of phase, because they weight the sky differently.
+The foreground peaks \(13.2\) times above the instrument near \(2\,\mathrm{mHz}\).
+And T is a near-null, carrying \(5.9\times10^{-6}\) of the A-channel
+foreground, which no scalar envelope can reproduce.
+
+\subsection{Synthesizing a non-separable surface}
+
+Because Eq.~\eqref{eq:anisotropic} does not factor, the series cannot be made by
+colouring one stationary draw.  It is synthesized segment by segment with a
+square-root-Hann window at 50\% overlap.  That window satisfies
+\(\sin^2+\cos^2=1\), so it is exactly constant-overlap-add in power and the
+realized local variance is the target with no empirical normalization.
+\texttt{metrics.json} records the measured realized/target ratio, which is
+\(0.998\) for the foreground and \(1.002\) for the instrument.
+
+Two effects had to be removed before that check would read correctly, and both
+are worth recording because neither announces itself.
+
+First, a single realization's coefficient power is \(\chi^2_1\) about its
+target, and the median of \(\chi^2_1\) is \(0.4549\) of its mean.  Scoring the
+synthesis with a median therefore reports a spurious factor of two; the check
+must use a mean.
+
+Second, the calibration \(K_{c,m}\) enters the data as \(1/K\).  Estimating it
+from a single white channel gives only \(n_t\) samples per frequency, and by
+Jensen the reciprocal is biased high by roughly \(2/n_t\) --- six percent at
+\(n_t=32\).  The generator now accumulates at least \(1024\) samples per
+frequency.  The same bias is present at the \(0.8\%\) level in the analytic
+generator at \(n_t=256\).
+
+A third trap is upstream: the density-map integral divides by the
+line-of-sight distance and returns an all-NaN map if its lower limit is set to
+zero, which then propagates silently through the square root.
+
+Finally, physical TDI spectra are of order \(10^{-40}\), while the inference
+guards its logarithms with an absolute \(10^{-30}\) floor.  Left unnormalized,
+that floor clamps the entire binning pilot flat: its log range collapsed from
+\(17.6\) to \(0.5\) and the adaptive partition became meaningless.  The
+generator therefore divides by a recorded \texttt{psd\_scale}, matching the
+convention of the analytic generator.  The floor itself remains scale
+dependent and is a trap for any future physically-scaled archive.
+
+\subsection{M0 against the TDI nulls}
+\label{sec:nulls}
+
+Fitted on this dataset, M0 converges cleanly --- zero divergences,
+\(\hat R = 0.999\), on a \(252\times894\) grid, the partition itself having
+grown from \(356\) bins because the confusion knee now demands finer
+resolution.  Its aggregate whitening is essentially perfect, with mean
+\(z^2 = 1.00003\).
+
+That statistic is misleading, and the frequency-resolved comparison shows why.
+
+\begin{table}[ht]
+  \centering
+  \small
+  \caption{M0 posterior against the realized surface, channel A, one year.}
+  \label{tab:realistic-bands}
+  \begin{tabular}{@{}lrr@{}}
+    \toprule
+    Band [Hz] & rms \(\log\) ratio & max \(\lvert\log\rvert\) \\
+    \midrule
+    \(10^{-4}\)--\(10^{-2}\) & 0.10--0.11 & 0.38 \\
+    \(10^{-2}\)--\(2\times10^{-2}\) & 0.149 & 0.515 \\
+    \(2\times10^{-2}\)--\(4\times10^{-2}\) & 1.1--1.3 & 7.90 \\
+    \(5.5\times10^{-2}\)--\(6.5\times10^{-2}\) & 4.67 & 11.85 \\
+    \(8\times10^{-2}\)--\(10^{-1}\) & 1.269 & 4.25 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Below \(2\times10^{-2}\,\mathrm{Hz}\) M0 is excellent, at rms \(0.10\)--\(0.15\)
+in log across the whole Galactic confusion region.  Above it the fit fails by
+up to a factor of \(10^{5}\): at \(6.02\times10^{-2}\,\mathrm{Hz}\) it returns
+\(4.28\) where the data is \(4.3\times10^{-5}\).  Those frequencies are the TDI
+transfer nulls, near-zeros of the response several orders deep and narrow in
+log-frequency, which a smooth tensor-product log-P-spline cannot represent and
+simply interpolates across at the shoulder level.
+
+The analytic instrument spectrum used earlier has structure but no zeros, so
+this failure mode was invisible until the response was computed properly.  It
+is also invisible to the aggregate whitening statistic: the null channels are
+\(0.4\%\) of cells and contribute almost nothing to the mean \(z^2\), while the
+frequency-resolved deviation reaches \(319\sigma\).  Mean \(z^2\) alone is not
+an adequate goodness-of-fit check on realistic data.
+
+We verified the failure is M0's and not the generator's: the archived target
+surface agrees with the realized data to a maximum log ratio of \(0.44\) and an
+rms of \(0.10\) everywhere, nulls included.
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{../results/diagnostics/realistic_1yr.png}{%
+    \includegraphics[width=\linewidth]{../results/diagnostics/realistic_1yr.png}%
+  }{%
+    \fbox{\parbox{0.92\linewidth}{\centering
+      Generate the realistic-dataset figure using the command in the README.
+    }}%
+  }
+  \caption{The anisotropic-response dataset and the M0 fit to it.  Top left:
+  time-averaged components; the instrument carries the deep TDI transfer nulls
+  and the T-channel foreground sits six orders below A.  Top right: the annual
+  modulation, which follows from the orbit and the sky map rather than a
+  tabulated envelope, with A and E slightly out of phase.  Bottom left: the
+  injected \(S(t,f)\), the nulls appearing as vertical stripes.  Bottom right:
+  M0 divided by the realized surface --- flat at unity through the confusion
+  region, then departing by orders of magnitude once the nulls begin.}
+  \label{fig:realistic}
 \end{figure}
 
 \section{Marginal likelihood and model comparison}
