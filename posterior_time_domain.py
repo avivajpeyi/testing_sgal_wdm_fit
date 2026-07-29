@@ -159,6 +159,8 @@ def run(data_path: Path, output_dir: Path, *, seed: int = 20260723, n_warmup: in
         m0_ridge_eps: float = 2.5e-3,
         m1_channels: tuple[int, ...] = (0, 1, 2),
         m1_smoothing: float = 2.0,
+        fmin: float | None = None,
+        fmax: float | None = None,
         likelihood_beta: float = 1.0):
     if not 0.0 <= likelihood_beta <= 1.0:
         raise ValueError("likelihood_beta must lie in [0, 1].")
@@ -185,6 +187,25 @@ def run(data_path: Path, output_dir: Path, *, seed: int = 20260723, n_warmup: in
     galactic_psd = galactic_psd[frequency_keep]
     instrument_psd = instrument_psd[frequency_keep]
     galactic_power = galactic_power[:, time_keep, frequency_keep]
+    # Optional extra band restriction, applied after the WDM edge trims.  The
+    # anisotropic-response data carries deep TDI transfer nulls above about
+    # 2e-2 Hz that a smooth log-spline cannot represent; restricting the band
+    # keeps them out of the likelihood rather than letting them dominate it.
+    if fmin is not None or fmax is not None:
+        band = np.ones(frequency.size, dtype=bool)
+        if fmin is not None:
+            band &= frequency >= fmin
+        if fmax is not None:
+            band &= frequency <= fmax
+        if band.sum() < 16:
+            raise ValueError("frequency band leaves too few channels")
+        power = power[:, :, band]
+        coefficients = coefficients[:, :, band]
+        frequency = frequency[band]
+        galactic_psd = galactic_psd[band]
+        instrument_psd = instrument_psd[band]
+        galactic_power = galactic_power[:, :, band]
+
     time_seconds = time[time_keep]
     time = (time_seconds - time_seconds.min()) / (time_seconds.max() - time_seconds.min())
     modulation = np.interp(time, np.linspace(0.0, 1.0, data["modulation"].size), data["modulation"])
@@ -378,6 +399,8 @@ def run(data_path: Path, output_dir: Path, *, seed: int = 20260723, n_warmup: in
             "m0_adaptive_frequency_bins": bool(m0["freq_bin_starts"] is not None),
             "m0_knots_time": m0_knots_time,
             "m0_knots_freq": m0_knots_freq,
+            "fmin": fmin, "fmax": fmax,
+            "n_frequency_channels": int(frequency.size),
             "m0_null_precision": m0_null_precision,
             "m0_ridge_eps": m0_ridge_eps,
             "likelihood_beta": likelihood_beta,
@@ -519,6 +542,10 @@ if __name__ == "__main__":
                         help="channels entering the M1 likelihood; pass a single index "
                              "matching --m0-channel for a like-for-like M0/M1 comparison")
     parser.add_argument("--m1-smoothing", type=float, default=2.0)
+    parser.add_argument("--fmin", type=float,
+                        help="restrict the analysis band below this frequency")
+    parser.add_argument("--fmax", type=float,
+                        help="restrict the analysis band above this frequency; use to exclude TDI transfer nulls")
     parser.add_argument("--likelihood-beta", type=float, default=1.0,
                         help="inverse temperature for stepping-stone evidence runs")
     args = parser.parse_args()
@@ -536,4 +563,5 @@ if __name__ == "__main__":
                          m0_ridge_eps=args.m0_ridge_eps,
                          m1_channels=tuple(args.m1_channels),
                          m1_smoothing=args.m1_smoothing,
+                         fmin=args.fmin, fmax=args.fmax,
                          likelihood_beta=args.likelihood_beta), indent=2))
