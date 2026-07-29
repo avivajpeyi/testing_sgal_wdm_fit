@@ -234,10 +234,25 @@ def surface_metrics(
         stationary_values = np.log(stationary_surface) + power / stationary_surface
         return float(np.mean(stationary_values[use]) - np.mean(fitted_values[use]))
 
+    # Held-out whitening. A global fit consumes S as the weight on unseen
+    # residuals, so mean(P/S) on withheld rows is the directly relevant check:
+    # it must sit at 1 for the residuals to be correctly scaled. Reported
+    # alongside the stationary baseline, which is biased wherever the
+    # foreground actually varies.
+    def _mean_z2(surface: np.ndarray, freq_mask: np.ndarray) -> float:
+        use = evaluation[:, None] & freq_mask[None, :]
+        if not np.any(use):
+            return float("nan")
+        return float(np.mean((power / surface)[use]))
+
     return {
         "n_training_time": int(np.sum(training_time)),
         "n_evaluation_time": int(np.sum(evaluation)),
         "n_retained_frequency": int(np.sum(retained)),
+        "heldout_mean_z2_retained": _mean_z2(fitted, retained),
+        "heldout_mean_z2_low_frequency": _mean_z2(fitted, low_frequency),
+        "stationary_heldout_mean_z2_low_frequency": _mean_z2(
+            stationary_surface, low_frequency),
         "log_rmse_retained": _log_rmse(retained),
         "log_rmse_low_frequency": _log_rmse(low_frequency),
         "log_rmse_high_frequency_non_null": _log_rmse(high_frequency),

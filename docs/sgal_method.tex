@@ -37,18 +37,23 @@ with a Time--Frequency P-spline Model}
 \maketitle
 
 \begin{abstract}
-We study
-\(\Stot,c(t,f)=\Snoise,c(t,f)+\Sgal(t,f)\).
-M0 models only the total surface.  M1 uses stationary channel spectra plus one
-shared Galactic term carrying the known annual modulation, in either a
-calibrated-template or a fully parametric form.  The simulations now span a
-real one- and two-year baseline, so the Digman \& Cornish annual harmonics sit
-at their physical periods rather than being compressed into a short pilot
-segment.  On one year the parametric M1 recovers the injected Galactic
-amplitude and knee frequency to \(0.2\%\) and \(0.1\%\), with calibrated
-whitening.  We report total-spectrum and component recovery separately, and
-document two effects that are invisible to a posterior but decisive for a
-marginal likelihood.
+We ask whether a time--frequency log-P-spline can recover the time-varying
+total noise PSD of a realistic LISA simulation well enough to be used by a
+global fit.  The simulation is built from a Milky Way density skymap pushed
+through the true anisotropic TDI response on Keplerian orbits, so the annual
+modulation of the Galactic foreground follows from the orbit rather than a
+tabulated envelope, differs between channels, and leaves T a near-null; the
+instrument contribution carries the TDI transfer nulls.  Fitting the total
+surface (M0) over a one-year, \(1.4\)-day-resolution grid, and withholding
+every fifth time row, the recovered annual modulation on unseen rows has
+centered log correlation \(0.985\pm0.003\) and amplitude ratio
+\(1.0000\pm0.016\) across five independent realizations.  Held-out
+\(\langle P/S\rangle\) is \(1.0010\pm0.0049\) against \(1.0116\pm0.0052\) for
+the best stationary model, so the time-varying surface removes a systematic
+few-percent mis-scaling that a stationary noise model would leave in
+low-frequency residuals.  We also show that the TDI nulls are a model-class
+limit rather than a resolution limit, and must be masked rather than fitted.
+Component separation is deferred.
 \end{abstract}
 
 \section{Data model and estimand}
@@ -305,12 +310,12 @@ has the same likelihood.  M1 is identified only through:
   \item stationary channel-specific instrumental spectra;
   \item the fixed shape and known modulation of the shared Galactic term.
 \end{enumerate}
-This is why the matching experiment of \S\ref{sec:matching} restricts M1 to
-one channel rather than adding a free per-channel Galactic shape: giving both
-components independent freedom in any one channel recreates
-Eq.~\eqref{eq:nonidentifiability}.
+Component separation (M1) is deferred; see \S\ref{sec:deferred}.  The
+study below is an M0 study, which estimates the total surface only and is
+therefore unaffected by Eq.~\eqref{eq:nonidentifiability}.
 
 \section{Inference sequence}
+\label{sec:ladder}
 
 The two models are:
 \begin{table}[ht]
@@ -395,21 +400,19 @@ itself, validate the physical decomposition.  Conversely, recovering one
 Galactic amplitude is insufficient when the modulation surface is wrong.  The
 entire foreground surface and the instrumental component must be checked.
 
-\section{M0--M1 comparison and time-domain pilot}
+\section{Simulation conventions}
+\label{sec:conventions}
 
-The standalone code synthesizes three time series, applies the package WDM
-transform, and persists calibrated powers over
-\(1.01\times10^{-4}\)--\(0.1\,\mathrm{Hz}\).  M0 fits each total surface
-independently.  M1 fits one stationary \(\Snoise,c(f)\) per channel plus the
-shared Galactic term.  The displayed quantities are calibrated WDM variances.
-
-M0 is the total-variance benchmark.  M1 can improve total prediction by using
-known orbital structure, but its component recovery must be judged from its
-posterior intervals rather than from the total spectrum alone.
+These conventions are shared by both generators.  They were established on an
+analytic separable-foreground pilot --- a tabulated confusion spectrum times a
+scalar annual envelope applied identically to A/E/T --- which this note no
+longer reports, because it cannot exhibit a per-channel foreground, an
+orbit-derived modulation, or TDI transfer nulls.  That pilot remains available
+in \texttt{time\_domain\_demo.py} and in the repository history.
 
 \subsection{Observation baseline and grid}
 
-An earlier pilot used \(4{,}194{,}304\) samples at \(\Delta t=1\,\mathrm{s}\),
+The first pilot used \(4{,}194{,}304\) samples at \(\Delta t=1\,\mathrm{s}\),
 \(48.5\) days, with one full annual cycle compressed into that span.  The
 annual harmonics then had the right shape but the wrong time axis, and the
 modulation available to the fit spanned only \(0.90\)--\(1.24\) against
@@ -464,183 +467,6 @@ is, absent.  At the much coarser \(n_t=32\) of the old pilot it reaches
 \(3\times10^{-3}\), and without trimming the edge rows a few percent.  The
 parametric model cannot represent leakage at all, so this must be re-measured
 whenever \(n_t\) or the band changes.
-
-\subsection{Posterior-band result}
-
-All fits use two chains, 300 warmup and 300 retained draws for M1 and 500 each
-for M0, with \(\sim356\) adaptive power/count bins allocated by the package
-pilot log-PSD routine.  The injected amplitude is \(A_{\rm gal}=1\); the
-injected knee is the tabulated value for the run duration and therefore
-differs between the one- and two-year rows.  Intervals are 5--95\%.
-
-\begin{table}[ht]
-  \centering
-  \small
-  \caption{Galactic parameter recovery.  All fits had zero divergences.}
-  \label{tab:recovery}
-  \begin{tabular}{@{}llll@{}}
-    \toprule
-    Fit & \(A_{\rm gal}\) & \(f_{\rm knee}\)/mHz (injected) & \(\max\hat R\)\\
-    \midrule
-    1\,yr, M1-P & \(1.002\,[0.994,1.010]\) & \(2.148\,[2.144,2.151]\) \((2.15)\) & 1.014\\
-    1\,yr, M1-T & \(0.996\,[0.991,1.001]\) & fixed & 1.018\\
-    2\,yr, M1-P & \(1.005\,[0.997,1.012]\) & \(1.734\,[1.731,1.737]\) \((1.73)\) & 1.021\\
-    \bottomrule
-  \end{tabular}
-\end{table}
-
-Against the analytic injection, the maximum absolute log ratio over the band
-is \(0.035\) (1\,yr) and \(0.022\) (2\,yr) for the M1 total, \(0.017\) and
-\(0.022\) for the Galactic component where it exceeds 3\% of the total, and
-\(0.155\) and \(0.117\) for the instrumental component over the corresponding
-band.  The instrument remains the weakest component at low frequency where the
-foreground dominates, reproducing on a real annual baseline the conclusion of
-the earlier coefficient-domain study.
-
-\subsection{Whitening}
-
-Because the archives store squared coefficients, whitening is scored with
-\(z^2=w^2/\hat S\) against \(\chi^2_1\); for a zero-mean Gaussian the sign
-carries no calibration information.  M1 gives mean \(z^2 = 1.00000\) and
-\(1.00002\) at one and two years, with \(5.02\%\) of cells above \(3.84\)
-against the nominal \(5\%\).
-
-Deviations must be quoted against each model's own sampling scatter: a mean of
-\(N\) independent \(\chi^2_1\) draws has standard deviation \(\sqrt{2/N}\), and
-M0 on a subsampled grid averages far fewer cells per time row than M1.  On that
-footing the largest time-row deviations are \(3.2\sigma\) and \(2.8\sigma\) for
-M1 and \(2.8\sigma\) and \(3.1\sigma\) for M0, against \(\approx3\sigma\)
-expected for the maximum over \(252\)--\(508\) rows.  M0 and M1 therefore
-whiten equally well in time.  The one genuine misfit is spectral: a few M1 bins
-below \(4\times10^{-4}\,\mathrm{Hz}\) sit at five to six sigma, at the
-low-frequency edge where the binning is finest and the foreground steepest.
-
-\subsection{M0 resolution, not model class}
-\label{sec:knots-not-binning}
-
-M0 initially missed the total spectrum by a factor of two between \(10^{-3}\)
-and \(4\times10^{-3}\,\mathrm{Hz}\), at the confusion knee.  Two candidate
-causes were a stride-64 frequency subsample and ten log-spaced frequency knots,
-both configurable where M0 is fitted
-(\Code{posterior_time_domain.py\#L268-L280}{posterior\_time\_domain.py,
-L268-280}).  Running the changes separately settles it: adaptive binning alone moved the
-knee misfit from \(0.657\) to \(0.649\) in maximum absolute log ratio, while
-raising the knots to \((16,30)\) moved it to \(0.075\), at the same
-likelihood-grid cost.  The knee is a near-vertical \(\tanh\) edge with
-\(\gamma=1680\), which ten log-spaced knots cannot resolve.
-
-An agnostic spline can therefore follow the confusion knee; the earlier failure
-was resolution, not model class.  M1 remains better on the total (\(0.035\)
-against \(0.075\) at one year, \(0.022\) against \(0.045\) at two), by a factor
-of two rather than of twenty.  Its substantive advantage is that it also
-returns a calibrated component split, where M0 returns only the sum.  Adaptive
-binning is still adopted, because it removes the 64-fold data-volume gap
-against M1 and does improve pointwise calibration (mean \(z^2\) from
-\(0.9986\) to \(0.9999\)).
-
-\subsection{Matching the two models}
-\label{sec:matching}
-
-Four things must agree before an M0/M1 comparison is meaningful: the
-time--frequency mask, the coefficient-variance calibration, the adaptive bin
-partition, and the channel set.  The first three are shared by construction.
-The fourth is not: M0 fits one channel while M1 defaults to all of A/E/T, and
-because M1 shares \(A_{\rm gal}\) and \(f_{\rm knee}\) across channels its
-A-channel Galactic component borrows strength from E and T, which M0 cannot
-do.  The channel set is a first-class argument on both sides
-(\Code{posterior_time_domain.py\#L243-L249}{posterior\_time\_domain.py,
-L243-249}), so \texttt{-{}-m1-channels 0} reproduces the single-channel
-control below exactly.
-
-Restricting M1 to channel A is the matched control.  It widens the
-\(A_{\rm gal}\) interval from \(0.0152\) to \(0.0234\) and the
-\(f_{\rm knee}\) interval from \(0.0069\) to \(0.0111\,\mathrm{mHz}\), a factor
-of about \(1.5\), short of the \(\sqrt3\) an independent-data argument predicts
-because the instrumental splines stay per-channel.  Total-spectrum recovery is
-unchanged at \(0.034\) against \(0.035\), since the A-channel total is
-dominated by A's own instrumental spline either way.  The M0/M1 total
-comparison above is therefore not an artefact of the channel asymmetry; the
-extra channels buy Galactic \emph{parameter} precision, which is exactly where
-M0 has no counterpart.
-
-\begin{figure}[htbp]
-  \centering
-  \IfFileExists{../results/diagnostics/1yr_components.png}{%
-    \includegraphics[width=\linewidth]{diagnostics/1yr_components.png}%
-  }{%
-    \fbox{\parbox{0.92\linewidth}{\centering
-      Generate the component figure using the command in the README.
-    }}%
-  }
-  \caption{One-year component decomposition, channel A.  Shaded regions are
-  pointwise 90\% posterior credible intervals; dashed curves are the analytic
-  injected components converted into calibrated WDM units.  Left: binned data,
-  M0 and M1 totals, and the M1 instrumental and Galactic components.  Top
-  right: total-spectrum recovery.  Middle right: component recovery, each
-  component shown only where it exceeds 3\% of the total.  Bottom right: the
-  Galactic spectrum at the annual-envelope maximum and minimum against the
-  stationary instrument, the separation on which the component split rests.}
-  \label{fig:posterior-ci}
-\end{figure}
-
-\begin{figure}[htbp]
-  \centering
-  \IfFileExists{../results/diagnostics/1yr_m1_parametric.png}{%
-    \includegraphics[width=\linewidth]{diagnostics/1yr_m1_parametric.png}%
-  }{%
-    \fbox{\parbox{0.92\linewidth}{\centering
-      Generate the diagnostics figure using the command in the README.
-    }}%
-  }
-  \caption{One-year fit diagnostics.  Top: the \(z^2\) histogram against
-  \(\chi^2_1\), and mean \(z^2\) per time row and per frequency bin.  Each
-  model carries its own \(\pm2\sigma\) sampling band, since M0 averages far
-  fewer cells per row than M1 and against a single band its extra scatter would
-  read as a model defect rather than a count difference.  Bottom: the recovered
-  annual modulation against the realised Galactic power, the
-  \((A_{\rm gal},f_{\rm knee})\) joint posterior against the injected values,
-  and the realised foreground share that bounds where any component split is
-  identifiable.}
-  \label{fig:diagnostics}
-\end{figure}
-
-\begin{figure}[htbp]
-  \centering
-  \IfFileExists{../results/diagnostics/2yr_components.png}{%
-    \includegraphics[width=\linewidth]{diagnostics/2yr_components.png}%
-  }{%
-    \fbox{\parbox{0.92\linewidth}{\centering
-      Generate the component figure using the command in the README.
-    }}%
-  }
-  \caption{Two-year component decomposition, channel A, generated identically
-  to Figure~\ref{fig:posterior-ci}.  The confusion knee has moved to its
-  \(2\,\mathrm{yr}\)-duration tabulated value (\(1.73\,\mathrm{mHz}\) against
-  \(2.15\,\mathrm{mHz}\) at one year), and the M0/M1 total-recovery gap in the
-  top-right panel is smaller than at one year (Table~\ref{tab:recovery}),
-  consistent with both models simply having twice the data to constrain the
-  same knot placement.}
-  \label{fig:posterior-ci-2yr}
-\end{figure}
-
-\begin{figure}[htbp]
-  \centering
-  \IfFileExists{../results/diagnostics/2yr_m1_parametric.png}{%
-    \includegraphics[width=\linewidth]{diagnostics/2yr_m1_parametric.png}%
-  }{%
-    \fbox{\parbox{0.92\linewidth}{\centering
-      Generate the diagnostics figure using the command in the README.
-    }}%
-  }
-  \caption{Two-year fit diagnostics, generated identically to
-  Figure~\ref{fig:diagnostics}.  The annual envelope now completes two full
-  cycles (bottom-left panel) rather than one, and the same low-frequency
-  spectral misfit persists at the same few-sigma level (Table~\ref{tab:recovery}
-  and the surrounding text), confirming it is a property of the adaptive
-  binning near the confusion knee rather than an artifact of the one-year
-  baseline.}
-  \label{fig:diagnostics-2yr}
-\end{figure}
 
 \section{Anisotropic-response simulation}
 \label{sec:realistic}
@@ -758,9 +584,10 @@ rms of \(0.10\) everywhere, nulls included.
 
 \subsection{Resolution or model class?}
 
-The earlier knot experiment (\S\ref{sec:knots-not-binning}) found that M0's
-failure at the confusion knee was purely a matter of resolution.  The same
-question can be asked here, and the answer is different.
+On the analytic pilot, M0's failure at the confusion knee was purely a matter
+of resolution: raising the frequency knots from ten to thirty took the maximum
+log misfit from \(0.657\) to \(0.075\).  The same question can be asked
+here, and the answer is different.
 
 \begin{table}[ht]
   \centering
@@ -813,6 +640,137 @@ nulls properly would need an explicit parametric factor in the noise model.
   region, then departing by orders of magnitude once the nulls begin.}
   \label{fig:realistic}
 \end{figure}
+
+\subsection{A null-tolerant M0 configuration}
+\label{sec:null-tolerant}
+
+Since the nulls are a model-class limit rather than a resolution one, the fit
+should not be asked to reproduce their cores.  \Code{realistic_m0_study.py}{realistic\_m0\_study.py}
+adds three things to the full-band fit:
+
+\begin{enumerate}
+  \item a response-derived frequency mask that excludes narrow corridors around
+        the moving nulls.  The selector divides the known injected TDI noise
+        response by a broad local continuum and takes the union over time, with
+        a small pixel dilation to absorb WDM leakage.  This is an oracle
+        simulation diagnostic, \emph{not} a production data-quality rule;
+  \item a hybrid frequency basis, half the knots logarithmic below
+        \(0.01\,\mathrm{Hz}\) and half linear above, which resolves the
+        confusion knee without starving the high-frequency structure;
+  \item every fifth interior WDM time row withheld from the likelihood.  The
+        surface is reconstructed on all rows and scored on the 50 withheld ones.
+\end{enumerate}
+
+The preferred configuration is eight time knots by sixty hybrid frequency
+knots with a \(0.9\) response threshold and 16-pixel dilation, which excludes
+\(6.6\%\) of channels.  Basis and mask choices were selected on channel A and
+then replicated on E without retuning.
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{../results/realistic_m0_study/realistic_m0_surface_recovery.png}{%
+    \includegraphics[width=\linewidth]{../results/realistic_m0_study/realistic_m0_surface_recovery.png}%
+  }{%
+    \fbox{\parbox{0.92\linewidth}{\centering
+      Generate the surface-recovery figure using the command in the README.
+    }}%
+  }
+  \caption{Null-tolerant M0 recovery on the anisotropic simulation, channel A.
+  Top: injected and recovered total surfaces, with the excluded null corridors
+  in grey.  Bottom left: the log residual outside those corridors, which stays
+  within about \(\pm0.2\) dex and shows no systematic frequency or time
+  structure.  Bottom right: the band-mean modulation below \(3\,\mathrm{mHz}\)
+  against the injected curve, with the withheld time rows marked; the
+  stationary model is the dotted line the data clearly departs from.}
+  \label{fig:surface-recovery}
+\end{figure}
+
+\subsection{Robustness across realizations}
+\label{sec:robustness}
+
+One realization shows only that recovery is possible.  The same mask, basis and
+held-out split were therefore applied to five independent noise realizations of
+the same simulation.  All five had zero divergences.
+
+\begin{table}[ht]
+  \centering
+  \small
+  \caption{M0 on held-out time rows, five independent realizations.  Spread is
+  the sample standard deviation over realizations.}
+  \label{tab:seed-robustness}
+  \begin{tabular}{@{}lrr@{}}
+    \toprule
+    Quantity (withheld rows) & M0 & stationary baseline \\
+    \midrule
+    Centered log correlation, \(f\leq3\,\mathrm{mHz}\) & \(0.9852\pm0.0025\) & --- \\
+    Variation amplitude ratio & \(1.0000\pm0.0156\) & --- \\
+    log-RMSE, \(f\leq3\,\mathrm{mHz}\) & \(0.0496\pm0.0038\) & --- \\
+    log-RMSE, retained band & \(0.1048\pm0.0001\) & \(0.1256\pm0.0004\) \\
+    Mean \(z^2\), \(f\leq3\,\mathrm{mHz}\) & \(1.0010\pm0.0049\) & \(1.0116\pm0.0052\) \\
+    Score gain per cell, \(f\leq3\,\mathrm{mHz}\) & \(0.0342\pm0.0007\) & --- \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Three things follow, and they are the substance of the claim that this surface
+is usable downstream.
+
+The recovered time variation is \emph{unbiased and repeatable}.  The amplitude
+ratio averages \(1.0000\) over realizations with a spread of \(1.6\%\), and the
+centered correlation against the injected modulation on withheld rows is
+\(0.985\) with a spread of \(0.0025\).  The estimator is not merely fitting
+noise: it reproduces the orbit-driven annual structure at the right amplitude
+in data it never saw.
+
+It \emph{predicts better than a stationary model}.  Held-out log-RMSE over the
+whole retained band is \(0.1048\) against \(0.1256\) for the best stationary
+variance estimated from the training rows, and the realization-to-realization
+spread of that difference is far smaller than the difference itself.
+
+Most directly relevant to a global fit, it \emph{whitens unseen data
+correctly}.  A global fit consumes \(S\) as the weight on residuals, so the
+quantity that matters is \(\langle P/S\rangle\) on withheld rows, which must sit
+at unity.  M0 gives \(1.0010\pm0.0049\), consistent with unity, while the
+stationary baseline gives \(1.0116\pm0.0052\) and lies above unity in all five
+realizations.  A stationary noise model would therefore leave a systematic
+few-percent mis-scaling in low-frequency residuals that the time-varying
+surface removes.
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{../results/realistic_m0_study/realistic_m0_seed_robustness.png}{%
+    \includegraphics[width=\linewidth]{../results/realistic_m0_study/realistic_m0_seed_robustness.png}%
+  }{%
+    \fbox{\parbox{0.92\linewidth}{\centering
+      Generate the seed-robustness figure using the command in the README.
+    }}%
+  }
+  \caption{Repeatability across five independent realizations.  Left: the
+  recovered annual modulation below \(3\,\mathrm{mHz}\) on withheld time rows,
+  against the injected curve; dots mark the withheld rows.  Right: held-out
+  mean \(z^2\), the quantity that scales global-fit residuals.  M0 straddles
+  unity while the stationary baseline lies above it in every realization.}
+  \label{fig:seed-robustness}
+\end{figure}
+
+\subsection{Scope of the claim}
+
+Two limits should be stated plainly.  The null mask is derived from the known
+injected response and is therefore an oracle; a production pipeline would need
+a data-driven equivalent, and this study does not supply one.  And above
+\(0.02\,\mathrm{Hz}\) the time-varying surface is marginally \emph{worse} than
+the stationary baseline, by \(0.0016\) per retained cell, because the data there
+are very nearly stationary and the extra time flexibility is unnecessary.  That
+is the expected behaviour of a regularized model, not a defect, but it does mean
+the useful time variation is confined to the foreground-dominated band.
+
+\section{Deferred: component separation and evidence}
+\label{sec:deferred}
+
+The M1 component-separation ladder of \S\ref{sec:ladder} and the marginal
+likelihood below are parked while the M0 surface result is consolidated.  Two
+findings from that work are recorded here because they are general and were
+expensive to establish.
 
 \section{Marginal likelihood and model comparison}
 \label{sec:evidence}

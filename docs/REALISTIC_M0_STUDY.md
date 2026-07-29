@@ -61,6 +61,52 @@ The preferred 8-by-60 configuration was then repeated on E with 200+200 draws:
 The E run also had zero divergences and smoothing-precision R-hats `0.996` and
 `0.996`. This channel replication was not used to choose the mask or basis.
 
+## Robustness across independent realizations
+
+Basis and mask were selected on one realization, so the numbers above cannot by
+themselves establish repeatability. The preferred `8 x 60` hybrid
+configuration was therefore rerun unchanged on five independent noise
+realizations of the same simulation (seeds `20260729`, `20260801`--`20260804`,
+each a fresh `realistic_data.py` draw whose own synthesis ratios are within
+`0.7%` of target). All five had zero divergences.
+
+| quantity (held-out rows) | M0 | stationary baseline |
+| --- | ---: | ---: |
+| centered log correlation, `f <= 3 mHz` | `0.9852 +/- 0.0025` | — |
+| variation amplitude ratio | `1.0000 +/- 0.0156` | — |
+| log-RMSE, `f <= 3 mHz` | `0.0496 +/- 0.0038` | — |
+| log-RMSE, retained band | `0.1048 +/- 0.0001` | `0.1256 +/- 0.0004` |
+| mean `z^2`, `f <= 3 mHz` | `1.0010 +/- 0.0049` | `1.0116 +/- 0.0052` |
+| score gain per cell, `f <= 3 mHz` | `0.0342 +/- 0.0007` | — |
+
+Three readings, in increasing relevance to a global fit:
+
+1. **The recovered variation is unbiased and repeatable.** Amplitude ratio
+   averages `1.0000` with a `1.6%` spread; correlation is `0.985 +/- 0.0025`.
+   The estimator reproduces orbit-driven annual structure at the right
+   amplitude in rows it never saw.
+2. **It predicts better than a stationary model.** Held-out log-RMSE over the
+   retained band is `0.1048` against `0.1256`, and the seed-to-seed spread of
+   each is orders of magnitude smaller than the gap between them.
+3. **It whitens unseen data correctly.** A global fit uses `S` as the weight on
+   residuals, so `<P/S>` on held-out rows is the directly relevant quantity and
+   must sit at one. M0 gives `1.0010 +/- 0.0049`; the stationary baseline gives
+   `1.0116 +/- 0.0052` and sits above one in *all five* realizations. A
+   stationary noise model leaves a systematic few-percent mis-scaling in
+   low-frequency residuals that the time-varying surface removes.
+
+```bash
+for s in 20260801 20260802 20260803 20260804; do
+  PYTHONPATH="wdm_psd:sgal_fit" wdm_psd/.venv/bin/python sgal_fit/realistic_data.py \
+    --years 1.0 --nt 256 --map-nside 16 --seed $s \
+    --output-dir sgal_fit/results/realistic_1yr_s$s
+done
+# then realistic_m0_study.py with the preferred flags per seed, and
+PYTHONPATH="wdm_psd:sgal_fit" wdm_psd/.venv/bin/python sgal_fit/plot_realistic_m0_seeds.py \
+  --run-dirs sgal_fit/results/realistic_m0_study/seeds/s*/ \
+  --output sgal_fit/results/realistic_m0_study/realistic_m0_seed_robustness.png
+```
+
 ## Result
 
 The P-spline recovers the time-varying PSD surface in both A and E on held-out
