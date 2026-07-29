@@ -33,6 +33,7 @@ from tv_pspline_psd.diagnostics import summarize_mcmc_diagnostics  # noqa: E402
 from tv_pspline_psd.inference import (  # noqa: E402
     adaptive_frequency_bin_starts,
     fit_log_pspline_surface,
+    reconstruct_eig_coeff_samples,
 )
 from tv_pspline_psd.splines import evaluate_bspline_basis  # noqa: E402
 
@@ -155,6 +156,94 @@ def reconstruct_log_surface(
         degree=config.degree_freq,
     )
     return time_basis @ np.asarray(fit["W_mean"]) @ frequency_basis.T
+
+
+def log_surface_quantiles(
+    fit: dict[str, object],
+    time_coordinate: np.ndarray,
+    frequency_hz: np.ndarray,
+    *,
+    quantiles: tuple[float, float] = (0.05, 0.95),
+    max_draws: int = 120,
+    frequency_chunk: int = 1024,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Pointwise posterior quantiles of ``log S`` on a requested grid.
+
+    The mean surface says how close the estimate is; the interval says whether
+    that closeness is what the posterior claimed.  Draws are evaluated in
+    frequency chunks because the full ``(draw, time, frequency)`` array does not
+    fit in memory on a year-long WDM grid, and thinned to ``max_draws`` because
+    the quantiles of a smooth surface are stable long before the chains are.
+    """
+
+    config = fit["config"]
+    eig = reconstruct_eig_coeff_samples(fit["samples"], fit["whitened"], config)
+    stride = max(1, eig.shape[0] // max_draws)
+    eig = eig[::stride]
+    u_time = np.asarray(fit["whitened"]["U_time"])
+    u_freq = np.asarray(fit["whitened"]["U_freq"])
+    weights = np.einsum("ab,dbc,ec->dae", u_time, eig, u_freq)
+
+    time_basis = evaluate_bspline_basis(
+        time_coordinate, fit["knots_time"], degree=config.degree_time
+    )
+    scale = np.max(fit["freq_grid"])
+    lower = np.empty((time_coordinate.size, frequency_hz.size), dtype=float)
+    upper = np.empty_like(lower)
+    for start in range(0, frequency_hz.size, frequency_chunk):
+        block = slice(start, start + frequency_chunk)
+        frequency_basis = evaluate_bspline_basis(
+            frequency_hz[block] / scale, fit["knots_freq_unit"], degree=config.degree_freq
+        )
+        # Contract the frequency basis first: the naive single einsum over
+        # (draw, time, frequency, knot, knot) is three orders of magnitude more
+        # work than these two matmuls.
+        partial = weights @ frequency_basis.T
+        draws = np.einsum("ta,daf->dtf", time_basis, partial)
+        lower[:, block], upper[:, block] = np.quantile(draws, quantiles, axis=0)
+    return lower, upper
+
+
+def truth_comparison_metrics(
+    fitted_surface: np.ndarray,
+    log_lower: np.ndarray,
+    log_upper: np.ndarray,
+    target_surface: np.ndarray,
+    *,
+    evaluation_time: np.ndarray,
+    retained_frequency: np.ndarray,
+    frequency_hz: np.ndarray,
+) -> dict[str, float]:
+    """Score the posterior surface against the exact injected surface.
+
+    ``log_rmse_*`` already reports distance.  These add the two things distance
+    alone cannot say: whether the error is a bias or scatter, and whether the
+    posterior interval is wide enough to contain the truth as often as it claims.
+    """
+
+    log_fit = np.log(np.maximum(fitted_surface, np.finfo(float).tiny))
+    log_target = np.log(np.maximum(target_surface, np.finfo(float).tiny))
+    evaluation = np.asarray(evaluation_time, dtype=bool)
+    retained = np.asarray(retained_frequency, dtype=bool)
+    frequency = np.asarray(frequency_hz, dtype=float)
+    bands = {
+        "low_frequency": retained & (frequency <= 3.0e-3),
+        "retained": retained,
+        "high_frequency_non_null": retained & (frequency >= 2.0e-2),
+    }
+
+    metrics: dict[str, float] = {}
+    for name, band in bands.items():
+        use = evaluation[:, None] & band[None, :]
+        if not np.any(use):
+            continue
+        error = (log_fit - log_target)[use]
+        inside = (log_target >= log_lower) & (log_target <= log_upper)
+        metrics[f"truth_log_bias_{name}"] = float(np.mean(error))
+        metrics[f"truth_log_scatter_{name}"] = float(np.std(error))
+        metrics[f"truth_coverage_90_{name}"] = float(np.mean(inside[use]))
+        metrics[f"credible_width_90_{name}"] = float(np.mean((log_upper - log_lower)[use]))
+    return metrics
 
 
 def surface_metrics(
@@ -377,6 +466,7 @@ def run(
     )
     log_surface = reconstruct_log_surface(fit, time_coordinate, frequency)
     fitted_surface = np.exp(log_surface)
+    log_lower, log_upper = log_surface_quantiles(fit, time_coordinate, frequency)
     metrics = surface_metrics(
         fitted_surface,
         target,
@@ -385,6 +475,17 @@ def run(
         evaluation_time=evaluation_time,
         retained_frequency=retained_frequency,
         frequency_hz=frequency,
+    )
+    metrics.update(
+        truth_comparison_metrics(
+            fitted_surface,
+            log_lower,
+            log_upper,
+            target,
+            evaluation_time=evaluation_time,
+            retained_frequency=retained_frequency,
+            frequency_hz=frequency,
+        )
     )
     diagnostics = summarize_mcmc_diagnostics(fit)
     metrics.update(
@@ -421,6 +522,8 @@ def run(
         frequency_hz=frequency,
         time_seconds=time_seconds,
         fitted_surface=fitted_surface,
+        fitted_log_lower=log_lower,
+        fitted_log_upper=log_upper,
         target_surface=target,
         power=power,
         noise_target=noise_target,

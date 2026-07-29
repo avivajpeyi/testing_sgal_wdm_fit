@@ -118,7 +118,12 @@ def make_figure(run_dirs: list[Path], output: Path) -> dict:
                 "stationary_training_log_rmse_retained",
                 "heldout_nll_improvement_low_frequency",
                 "heldout_mean_z2_low_frequency",
-                "stationary_heldout_mean_z2_low_frequency"):
+                "stationary_heldout_mean_z2_low_frequency",
+                "truth_log_bias_low_frequency", "truth_log_scatter_low_frequency",
+                "truth_coverage_90_low_frequency", "credible_width_90_low_frequency",
+                "truth_log_bias_retained", "truth_coverage_90_retained"):
+        if key not in runs[0]["metrics"]:
+            continue
         summary[key] = _spread(key)
     output.with_suffix(".json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary

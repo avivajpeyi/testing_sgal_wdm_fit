@@ -48,11 +48,14 @@ the TDI transfer nulls.  Each stage of that construction is shown.  Fitting the 
 surface (M0) over a one-year, \(1.4\)-day-resolution grid, and withholding
 every fifth time row, the recovered annual modulation on unseen rows has
 centered log correlation \(0.985\pm0.003\) and amplitude ratio
-\(1.0000\pm0.016\) across five independent realizations.  Held-out
-\(\langle P/S\rangle\) is \(1.0010\pm0.0049\) against \(1.0116\pm0.0052\) for
+\(1.0007\pm0.016\) across five independent realizations.  Held-out
+\(\langle P/S\rangle\) is \(1.0012\pm0.0047\) against \(1.0116\pm0.0052\) for
 the best stationary model, so the time-varying surface removes a systematic
 few-percent mis-scaling that a stationary noise model would leave in
-low-frequency residuals.  We also show that the TDI nulls are a model-class
+low-frequency residuals.  Scored against the archived truth, the surface is
+unbiased to \(0.16\%\) in the foreground band with \(5\%\) pointwise scatter and
+close-to-nominal interval coverage, while above \(0.02\,\mathrm{Hz}\) unresolved
+transfer structure leaves its intervals too narrow.  We also show that the TDI nulls are a model-class
 limit rather than a resolution limit, and must be masked rather than fitted.
 Component separation is deferred.
 \end{abstract}
@@ -773,12 +776,12 @@ the same simulation.  All five had zero divergences.
     \toprule
     Quantity (withheld rows) & M0 & stationary baseline \\
     \midrule
-    Centered log correlation, \(f\leq3\,\mathrm{mHz}\) & \(0.9852\pm0.0025\) & --- \\
-    Variation amplitude ratio & \(1.0000\pm0.0156\) & --- \\
-    log-RMSE, \(f\leq3\,\mathrm{mHz}\) & \(0.0496\pm0.0038\) & --- \\
+    Centered log correlation, \(f\leq3\,\mathrm{mHz}\) & \(0.9852\pm0.0027\) & --- \\
+    Variation amplitude ratio & \(1.0007\pm0.0155\) & --- \\
+    log-RMSE, \(f\leq3\,\mathrm{mHz}\) & \(0.0498\pm0.0044\) & --- \\
     log-RMSE, retained band & \(0.1048\pm0.0001\) & \(0.1256\pm0.0004\) \\
-    Mean \(z^2\), \(f\leq3\,\mathrm{mHz}\) & \(1.0010\pm0.0049\) & \(1.0116\pm0.0052\) \\
-    Score gain per cell, \(f\leq3\,\mathrm{mHz}\) & \(0.0342\pm0.0007\) & --- \\
+    Mean \(z^2\), \(f\leq3\,\mathrm{mHz}\) & \(1.0012\pm0.0047\) & \(1.0116\pm0.0052\) \\
+    Score gain per cell, \(f\leq3\,\mathrm{mHz}\) & \(0.0342\pm0.0006\) & --- \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -787,7 +790,7 @@ Three things follow, and they are the substance of the claim that this surface
 is usable downstream.
 
 The recovered time variation is \emph{unbiased and repeatable}.  The amplitude
-ratio averages \(1.0000\) over realizations with a spread of \(1.6\%\), and the
+ratio averages \(1.0007\) over realizations with a spread of \(1.6\%\), and the
 centered correlation against the injected modulation on withheld rows is
 \(0.985\) with a spread of \(0.0025\).  The estimator is not merely fitting
 noise: it reproduces the orbit-driven annual structure at the right amplitude
@@ -801,7 +804,7 @@ spread of that difference is far smaller than the difference itself.
 Most directly relevant to a global fit, it \emph{whitens unseen data
 correctly}.  A global fit consumes \(S\) as the weight on residuals, so the
 quantity that matters is \(\langle P/S\rangle\) on withheld rows, which must sit
-at unity.  M0 gives \(1.0010\pm0.0049\), consistent with unity, while the
+at unity.  M0 gives \(1.0012\pm0.0047\), consistent with unity, while the
 stationary baseline gives \(1.0116\pm0.0052\) and lies above unity in all five
 realizations.  A stationary noise model would therefore leave a systematic
 few-percent mis-scaling in low-frequency residuals that the time-varying
@@ -822,6 +825,91 @@ surface removes.
   mean \(z^2\), the quantity that scales global-fit residuals.  M0 straddles
   unity while the stationary baseline lies above it in every realization.}
   \label{fig:seed-robustness}
+\end{figure}
+
+\subsection{Distance to the injected surface}
+\label{sec:truth}
+
+The simulation archives the exact injected \(S(t,f)\), so recovery can be scored
+against truth directly rather than only through whitening, and the posterior
+interval can be scored for honesty as well as the posterior mean for accuracy.
+Figure~\ref{fig:truth} shows the comparison for one realization;
+Table~\ref{tab:truth} gives the spread over the same five.  The estimate is
+the geometric posterior mean surface, the reference is the injected surface, and
+every cell scored is a withheld time row.
+
+\begin{table}[ht]
+  \centering
+  \small
+  \caption{Posterior surface against the injected surface on withheld time rows,
+  five independent realizations.  Bias and scatter are the mean and standard
+  deviation of \(\log(\hat S/S_{\rm true})\) per cell; coverage is the fraction
+  of cells whose truth falls inside the pointwise \(90\%\) credible interval,
+  whose mean width in log is given alongside.}
+  \label{tab:truth}
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    Band & cells & bias & scatter & coverage (width) \\
+    \midrule
+    \(f\leq3\,\mathrm{mHz}\) & \(711\) & \(+0.0016\pm0.0021\) & \(0.0497\pm0.0044\)
+      & \(0.872\pm0.033\) \((0.149)\) \\
+    \(f\geq0.02\,\mathrm{Hz}\) & \(18{,}102\) & \(+0.0077\pm0.0008\) & \(0.1173\pm0.0002\)
+      & \(0.313\pm0.009\) \((0.041)\) \\
+    all retained & \(23{,}004\) & \(+0.0066\pm0.0008\) & \(0.1046\pm0.0002\)
+      & \(0.434\pm0.010\) \((0.046)\) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Three readings, and the third is a caveat rather than a result.
+
+In the band the foreground occupies, the surface is \emph{accurate and its
+error bars are honest}.  The bias is \(+0.0016\) in log, i.e.\ \(0.16\%\) in
+variance and within its own realization scatter of zero; the pointwise scatter is
+\(5\%\); and \(87.2\pm3.3\%\) of cells contain the truth inside a nominal
+\(90\%\) interval.  A pointwise credible interval from a smoothing model carries
+no coverage guarantee, so this had to be measured, and it comes out close to
+nominal.
+
+The agreement holds over the \emph{whole} dynamic range, not only where the
+foreground lives.  The time-averaged spectra in Figure~\ref{fig:truth} track each
+other across seven decades in \(S\), including the shoulders of the masked
+transfer nulls, and the log-ratio plane is structureless at the \(\pm0.1\) level
+with no drift in time.
+
+Above \(0.02\,\mathrm{Hz}\), however, \emph{the intervals are too narrow}.  The
+scatter grows to \(0.117\) while the interval shrinks to \(0.041\), and coverage
+falls to \(31\%\).  The cause is visible in Figure~\ref{fig:truth}: between the
+masked null cores the response still oscillates on a scale finer than the basis
+resolves, so the residual there is smoothing bias rather than statistical
+uncertainty, and the posterior has no way to know that.  Because the WDM channel
+grid is uniform in frequency, \(79\%\) of all retained cells sit in this regime,
+which is why the whole-band coverage of \(43\%\) is dominated by it and should
+not be read as a statement about the foreground band.  The practical consequence
+for a global fit is specific: use the surface as a point estimate, where it is
+demonstrably good to a few percent, and do not propagate its pointwise
+uncertainty above \(0.02\,\mathrm{Hz}\) without widening it.
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{../results/realistic_m0_study/realistic_m0_truth_comparison.png}{%
+    \includegraphics[width=\linewidth]{../results/realistic_m0_study/realistic_m0_truth_comparison.png}%
+  }{%
+    \fbox{\parbox{0.92\linewidth}{\centering
+      Generate the truth-comparison figure using the command in the README.
+    }}%
+  }
+  \caption{Posterior surface against the injected surface, channel A, withheld
+  time rows only.  Top left: the time-averaged spectrum, truth against posterior
+  mean and \(90\%\) interval, over seven decades in \(S\).  Top right:
+  \(\log(\hat S/S_{\rm true})\) over the plane, grey where the null mask
+  excludes channels; the structure is at the \(\pm0.1\) level and does not drift
+  in time.  Bottom left: the per-cell error distribution, which is scatter about
+  zero rather than a bias.  Bottom right: bias, scatter and interval coverage
+  against frequency --- coverage sits at the nominal \(90\%\) through the
+  foreground band and collapses above \(0.02\,\mathrm{Hz}\), where unresolved
+  transfer structure makes the residual a bias the posterior cannot see.}
+  \label{fig:truth}
 \end{figure}
 
 \subsection{Scope of the claim}
