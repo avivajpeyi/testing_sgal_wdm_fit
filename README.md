@@ -85,6 +85,7 @@ posterior_time_domain.py             fit M0 (agnostic total) and M1 (template or
         +--> realistic_m0_study.py         null-tolerant M0 + held-out-time validation
                 |
                 +--> plot_realistic_m0_study.py    per-run surface recovery
+                +--> plot_realistic_m0_truth.py    posterior vs injected truth + coverage
                 +--> plot_realistic_m0_seeds.py    across-realization robustness
         +--> run_evidence_ladder.py  -->   stepping_stone.py   (marginal likelihood, log BF)
 ```

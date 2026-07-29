@@ -89,12 +89,12 @@ each a fresh `realistic_data.py` draw whose own synthesis ratios are within
 
 | quantity (held-out rows) | M0 | stationary baseline |
 | --- | ---: | ---: |
-| centered log correlation, `f <= 3 mHz` | `0.9852 +/- 0.0025` | — |
-| variation amplitude ratio | `1.0000 +/- 0.0156` | — |
-| log-RMSE, `f <= 3 mHz` | `0.0496 +/- 0.0038` | — |
+| centered log correlation, `f <= 3 mHz` | `0.9852 +/- 0.0027` | — |
+| variation amplitude ratio | `1.0007 +/- 0.0155` | — |
+| log-RMSE, `f <= 3 mHz` | `0.0498 +/- 0.0044` | — |
 | log-RMSE, retained band | `0.1048 +/- 0.0001` | `0.1256 +/- 0.0004` |
-| mean `z^2`, `f <= 3 mHz` | `1.0010 +/- 0.0049` | `1.0116 +/- 0.0052` |
-| score gain per cell, `f <= 3 mHz` | `0.0342 +/- 0.0007` | — |
+| mean `z^2`, `f <= 3 mHz` | `1.0012 +/- 0.0047` | `1.0116 +/- 0.0052` |
+| score gain per cell, `f <= 3 mHz` | `0.0342 +/- 0.0006` | — |
 
 Three readings, in increasing relevance to a global fit:
 
@@ -111,6 +111,42 @@ Three readings, in increasing relevance to a global fit:
    `1.0116 +/- 0.0052` and sits above one in *all five* realizations. A
    stationary noise model leaves a systematic few-percent mis-scaling in
    low-frequency residuals that the time-varying surface removes.
+
+## How close is the surface to the truth?
+
+The archive stores the exact injected `S(t, f)`, so recovery is also scored
+against truth directly. Each run now reconstructs pointwise `90%` posterior
+quantiles on the full grid, which lets the *interval* be scored as well as the
+mean. All numbers are held-out time rows, mean `+/-` sd over the five
+realizations. Bias and scatter are of `log(S_hat / S_true)` per cell.
+
+| band | cells | bias | scatter | 90% coverage | interval width |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `f <= 3 mHz` | 711 | `+0.0016 +/- 0.0021` | `0.0497 +/- 0.0044` | `0.872 +/- 0.033` | `0.149` |
+| `f >= 0.02 Hz` | 18102 | `+0.0077 +/- 0.0008` | `0.1173 +/- 0.0002` | `0.313 +/- 0.009` | `0.041` |
+| all retained | 23004 | `+0.0066 +/- 0.0008` | `0.1046 +/- 0.0002` | `0.434 +/- 0.010` | `0.046` |
+
+* **In the foreground band the surface is accurate and its error bars are
+  honest.** Bias `0.16%` in variance, `5%` pointwise scatter, and coverage
+  `87.2 +/- 3.3%` against a nominal `90%`. A smoothing model has no coverage
+  guarantee, so this had to be measured.
+* **Agreement spans the whole dynamic range.** The time-averaged spectra track
+  over seven decades in `S`, including the shoulders of the masked nulls, and the
+  log-ratio plane is structureless at `+/-0.1` with no drift in time.
+* **Above `0.02 Hz` the intervals are too narrow.** Scatter rises to `0.117`
+  while the interval shrinks to `0.041`, so coverage falls to `31%`: between the
+  masked null cores the response oscillates finer than the basis resolves, so the
+  residual is smoothing bias, not statistical uncertainty. Because the WDM
+  channel grid is uniform in frequency, `79%` of retained cells live there — the
+  whole-band `43%` coverage is that regime, not a statement about the foreground
+  band. For a global fit: use the surface as a point estimate, and do not
+  propagate its pointwise uncertainty above `0.02 Hz` without widening it.
+
+```bash
+PYTHONPATH="wdm_psd:sgal_fit" wdm_psd/.venv/bin/python sgal_fit/plot_realistic_m0_truth.py \
+  --run-dir sgal_fit/results/realistic_m0_study/seeds/s20260729 \
+  --output sgal_fit/results/realistic_m0_study/realistic_m0_truth_comparison.png
+```
 
 ```bash
 for s in 20260801 20260802 20260803 20260804; do

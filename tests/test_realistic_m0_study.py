@@ -1,10 +1,12 @@
 import numpy as np
+import pytest
 
 from realistic_m0_study import (
     hybrid_frequency_knots,
     regular_time_holdout,
     response_null_frequency_mask,
     surface_metrics,
+    truth_comparison_metrics,
 )
 
 
@@ -75,3 +77,27 @@ def test_surface_metrics_rewards_recovered_time_variation():
     assert metrics["low_frequency_centered_log_correlation"] > 0.99
     assert metrics["log_rmse_retained"] < metrics["stationary_training_log_rmse_retained"]
     assert metrics["heldout_nll_improvement_per_cell"] > 0.0
+
+
+def test_truth_comparison_separates_bias_from_interval_coverage():
+    frequency = np.geomspace(1.0e-4, 1.0e-1, 64)
+    target = np.ones((6, frequency.size))
+    # A known multiplicative offset with an interval that covers it only in the
+    # low band: coverage must follow the interval, bias must follow the offset.
+    fitted = target * np.exp(0.05)
+    half_width = np.where(frequency <= 3.0e-3, 0.2, 0.01)
+    log_lower = np.log(fitted) - half_width[None, :]
+    log_upper = np.log(fitted) + half_width[None, :]
+    evaluation = np.array([False, True, True, True, False, False])
+
+    metrics = truth_comparison_metrics(
+        fitted, log_lower, log_upper, target,
+        evaluation_time=evaluation,
+        retained_frequency=np.ones(frequency.size, dtype=bool),
+        frequency_hz=frequency,
+    )
+    assert metrics["truth_log_bias_low_frequency"] == pytest.approx(0.05)
+    assert metrics["truth_log_scatter_low_frequency"] == pytest.approx(0.0, abs=1e-12)
+    assert metrics["truth_coverage_90_low_frequency"] == pytest.approx(1.0)
+    assert metrics["credible_width_90_low_frequency"] == pytest.approx(0.4)
+    assert metrics["truth_coverage_90_high_frequency_non_null"] == pytest.approx(0.0)
