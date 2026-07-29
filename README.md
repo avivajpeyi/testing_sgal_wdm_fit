@@ -81,6 +81,9 @@ posterior_time_domain.py             fit M0 (agnostic total) and M1 (template or
         +--> make_posterior_ci_figure.py   component decomposition figure
         +--> diagnose_fit.py               whitening + modulation + joint-posterior panels
         +--> plot_realistic.py             anisotropic dataset + M0 null failure
+        +--> realistic_m0_study.py         null-tolerant M0 + held-out-time validation
+                |
+                +--> plot_realistic_m0_study.py
         +--> run_evidence_ladder.py  -->   stepping_stone.py   (marginal likelihood, log BF)
 ```
 
@@ -320,6 +323,27 @@ TDI null is a near-*zero*: no smooth basis in `log S` with log-spaced knots
 represents it without knots placed deliberately at the null. Band restriction
 is the cheap and effective answer; an explicit parametric null in the noise
 model would be the principled one.
+
+### Null-tolerant M0 surface demonstration
+
+The full-band failure above asks the spline to reproduce near-zero null cores.
+That is stricter than the M0 demonstration needs. `realistic_m0_study.py`
+retains the `1e-4`--`1e-1 Hz` data product, excludes response-derived null
+corridors in the controlled simulation, holds out every fifth WDM time row,
+and reconstructs the posterior surface on the complete grid. Its hybrid
+frequency basis places knots logarithmically below `0.01 Hz` and linearly above
+it.
+
+The preferred 8-time-knot, 60-frequency-knot run excludes `6.6%` of frequency
+channels. On 50 held-out time rows it obtains non-null full-band log-RMSE
+`0.105`, low-frequency log-RMSE `0.047`, centered temporal correlation `0.988`,
+and recovered variation amplitude `0.997` of the injection. The low-frequency
+held-out likelihood improves over a stationary training-data baseline by
+`0.0342` per WDM cell. An independent E-channel repetition gives corresponding
+values `0.107`, `0.050`, `0.985`, `1.027`, and `0.0351`, with zero divergences
+in both channels. See
+[`docs/REALISTIC_M0_STUDY.md`](docs/REALISTIC_M0_STUDY.md) for the experiment
+matrix, mask sensitivity, commands, and interpretation.
 
 ## Repository and environment
 
