@@ -10,6 +10,23 @@ of the TDI transfer-function nulls?
 This is an M0 study. It validates recovery of the total coefficient variance,
 not separation of instrumental and Galactic components.
 
+## The data
+
+`realistic_data.py` builds `S_c(t, f) = N_c(t, f) + R_c(t, f) S_h(f)` in five
+stages: the Milky Way amplitude skymap; a Keplerian orbit file covering the
+padded synthesis window; the sky-integrated AET response diagonal `R_c(f, t)` on
+128 log frequencies by 65 times; the analytic OMS + test-mass instrument
+diagonal on 1024 frequencies, plus the analytic strain spectrum `S_h`; and a
+segment-by-segment overlap-add with a square-root-Hann window. Nothing about the
+annual modulation is put in by hand — it follows from the orbit sweeping an
+anisotropic sky, which is why it differs per channel and leaves T a near-null.
+
+`plot_data_generation.py` draws the intermediate product of each stage
+(`results/diagnostics/generation_stage_response.png` and
+`generation_stage_spectra.png`); `sgal_method.tex` describes them stage by
+stage. The end-to-end check is the realized/target power ratio in
+`metrics.json`, `0.998` for the foreground and `1.002` for the instrument.
+
 ## Validation design
 
 `realistic_m0_study.py` adds two controls that were missing from the original

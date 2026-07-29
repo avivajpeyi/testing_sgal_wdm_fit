@@ -80,6 +80,7 @@ posterior_time_domain.py             fit M0 (agnostic total) and M1 (template or
         |
         +--> make_posterior_ci_figure.py   component decomposition figure
         +--> diagnose_fit.py               whitening + modulation + joint-posterior panels
+        +--> plot_data_generation.py       intermediate stages of realistic_data.py
         +--> plot_realistic.py             anisotropic dataset + M0 null failure
         +--> realistic_m0_study.py         null-tolerant M0 + held-out-time validation
                 |
@@ -225,6 +226,27 @@ PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
 
 Needs the `backgrounds` package (`uv pip install backgrounds`); `healpy`,
 `lisaorbits` and `lisagwresponse` come with it. One year takes about 35 s.
+
+The five stages, and where each one lives:
+
+| Stage | What it produces | Code |
+| --- | --- | --- |
+| 1. sky | amplitude map `A = sqrt(P / sum P)`, `nside 32 -> 16` | `build_skymap` |
+| 2. orbits | Keplerian orbit file covering the *padded* window | `write_orbits` |
+| 3. galactic response | `R_c(f, t)` on 128 log freqs x 65 times, sky-integrated | `response_grids` |
+| 4. instrument | `N_c(f, t)` on 1024 freqs (nulls oscillate) + analytic `S_h(f)` | `response_grids`, `_galactic_raw` |
+| 5. synthesis | overlap-add with a sqrt-Hann window, hop = 4 WDM pixels | `synthesize` |
+
+`plot_data_generation.py` draws the intermediate product of each stage — the
+skymap, `R_c(f)`, the time-normalized `R_A(f, t)` that the modulation actually
+comes from, `N_c(f)` with its nulls, the local target spectrum, and the COLA
+window. The response is cached in an `npz` beside the figures.
+
+```bash
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
+  sgal_fit/plot_data_generation.py \
+  --output-dir sgal_fit/results/diagnostics
+```
 
 The archive uses the same schema as `time_domain_demo.py`, so
 `posterior_time_domain.py` reads it unchanged, and it additionally stores

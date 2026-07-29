@@ -1,5 +1,9 @@
 # Robustness study design
 
+> **Superseded.** This design and its results belong to the analytic separable
+> foreground, which `sgal_method.tex` no longer reports. Kept for provenance;
+> the live robustness result is the seed campaign in `REALISTIC_M0_STUDY.md`.
+
 ## Scientific question
 
 Does annual Galactic modulation identify the Galactic amplitude when the

@@ -1,5 +1,9 @@
 # Current findings and next analyses
 
+> **Superseded.** Every number below comes from the analytic separable-foreground
+> pilot (`time_domain_demo.py`), which `sgal_method.tex` no longer reports. It is
+> kept for provenance only. The live results are in `REALISTIC_M0_STUDY.md`.
+
 ## Robustness study update
 
 The expanded paired study now contains 216 converged fits: 12 seeds, three

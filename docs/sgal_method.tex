@@ -40,10 +40,11 @@ with a Time--Frequency P-spline Model}
 We ask whether a time--frequency log-P-spline can recover the time-varying
 total noise PSD of a realistic LISA simulation well enough to be used by a
 global fit.  The simulation is built from a Milky Way density skymap pushed
-through the true anisotropic TDI response on Keplerian orbits, so the annual
-modulation of the Galactic foreground follows from the orbit rather than a
-tabulated envelope, differs between channels, and leaves T a near-null; the
-instrument contribution carries the TDI transfer nulls.  Fitting the total
+through the true anisotropic TDI response on Keplerian orbits and overlap-added
+into a genuinely non-stationary series, so the annual modulation of the Galactic
+foreground follows from the orbit rather than a tabulated envelope, differs
+between channels, and leaves T a near-null; the instrument contribution carries
+the TDI transfer nulls.  Each stage of that construction is shown.  Fitting the total
 surface (M0) over a one-year, \(1.4\)-day-resolution grid, and withholding
 every fifth time row, the recovered annual modulation on unseen rows has
 centered log correlation \(0.985\pm0.003\) and amplitude ratio
@@ -97,7 +98,7 @@ transform:
 calibration is a PSD in units of \(2\Delta t\)
 (\Code{time_domain_demo.py\#L133-L143}{L133-143}), the conversion applied
 before the analytic Galactic spectrum enters the parametric likelihood
-(\Code{posterior_time_domain.py\#L300-L302}{posterior\_time\_domain.py, L300-302}).
+(\Code{posterior_time_domain.py\#L321-L323}{posterior\_time\_domain.py, L321-323}).
 
 \subsection{Power/count likelihood}
 
@@ -127,12 +128,12 @@ coefficients. The framework-agnostic reference implementation is
 \Code{model.py\#L132-L146}{power\_whittle\_log\_likelihood, model.py L132-146};
 the production NumPyro models inline the same expression directly (for
 example \Code{posterior_time_domain.py\#L134}{posterior\_time\_domain.py,
-L134}) because per-draw values are consumed by the evidence estimator of
-Section~\ref{sec:evidence} via a \texttt{numpyro.deterministic} site.
+L134}) because per-draw values are consumed by the deferred evidence estimator
+of \S\ref{sec:deferred} via a \texttt{numpyro.deterministic} site.
 Whitening itself is scored in \Code{diagnose_fit.py\#L40-L41}{diagnose\_fit.py,
 L40-41} as \(z^2=w^2/\hat S\) rather than \(z\): only squared coefficients ever
 enter the likelihood, so the archive does not store the sign
-(\Code{posterior_time_domain.py\#L182}{posterior\_time\_domain.py, L182}).
+(\Code{posterior_time_domain.py\#L184}{posterior\_time\_domain.py, L184}).
 
 \section{Instrumental-noise component}
 
@@ -219,7 +220,7 @@ relying on the analytic Eq.~\eqref{eq:modulation-normalization} holding
 exactly on a finite grid; the production injection and parametric fit instead
 use the tabulated Digman \& Cornish harmonics directly
 (\Code{time_domain_demo.py\#L54-L70}{time\_domain\_demo.py, injection(),
-L54-70} and \Code{posterior_time_domain.py\#L304-L308}{posterior\_time\_domain.py,
+L54-70} and \Code{posterior_time_domain.py\#L325-L329}{posterior\_time\_domain.py,
 L304-308}) and normalize the same way.
 
 \subsection{Frequency spectrum}
@@ -268,19 +269,16 @@ inside a bin rather than evaluated at the bin centre.  The spectrum falls as
 \(f^{-7/3}\) and then through a near-vertical \(\tanh\) edge, so this is not a
 cosmetic distinction at the wide low-frequency bins.  The bin average is
 \Code{posterior_time_domain.py\#L130}{L130}, over the \texttt{segment} map
-built at \Code{posterior_time_domain.py\#L311}{L311}.
+built at \Code{posterior_time_domain.py\#L332}{L332}.
 
-The free knee frequency sits on that edge, whose width is \(1/\gamma\).
-Sampling it from the prior collapses the NUTS step size long before the mode is
-found: an early run reported \(A_{\mathrm{gal}}=1.1\times10^{-3}\),
-\(f_{\mathrm{knee}}=0.52\,\mathrm{Hz}\) and \(\hat R=750\) at a log likelihood
-\(2.6\times10^{7}\) \emph{below} its value at the injected parameters.  The
-fit is therefore initialised at the tabulated knee and at a least-squares
-spline through the observed mean log power
-(\Code{posterior_time_domain.py\#L318-L327}{L318-327}), selected via
+The free knee frequency sits on that edge, whose width is \(1/\gamma\), and
+sampling it from the prior collapses the NUTS step size long before the mode is
+found.  The fit is therefore initialised at the tabulated knee and at a
+least-squares spline through the observed mean log power
+(\Code{posterior_time_domain.py\#L339-L347}{L339-347}), selected via
 \texttt{init\_to\_value}
-(\Code{posterior_time_domain.py\#L359-L363}{L359-363}).  A collapsed amplitude
-with a runaway knee is this failure mode, not evidence against the model.
+(\Code{posterior_time_domain.py\#L380-L384}{L380-384}).  A collapsed amplitude
+with a runaway knee is that sampler failure, not evidence against the model.
 
 \subsection{Annual modulation}
 
@@ -356,9 +354,8 @@ common when only the posterior is wanted, multiplies the prior by
 \(\exp(-\tfrac12\lambda\bm{\theta}^{\trans}\bm{P}_f\bm{\theta})\) without
 dividing by its normalising constant.  This leaves every posterior ratio
 unchanged but shifts the marginal likelihood by
-\(\tfrac12 N_c\log\lvert\bm{I}+\sigma_\theta^{2}\lambda\bm{P}_f\rvert\),
-which is \(34.2\) nats over three channels here.  The correction is included
-explicitly as
+\(\tfrac12 N_c\log\lvert\bm{I}+\sigma_\theta^{2}\lambda\bm{P}_f\rvert\).  The
+correction is included explicitly as
 \Code{posterior_time_domain.py\#L40-L53}{\_proper\_roughness\_prior,
 posterior\_time\_domain.py L40-53}, verified by a unit test comparing it against an explicit
 \texttt{MultivariateNormal} log density at
@@ -369,9 +366,9 @@ already normalised.
 The numerical widths in Eq.~\eqref{eq:priors} must be chosen through
 prior-predictive simulations in physical or coefficient-variance units.
 In particular, a smoothing precision has no useful interpretation until it is
-translated into pointwise prior variation of the PSD.  Section~\ref{sec:evidence}
-shows that this is not merely good practice: for a marginal likelihood these
-widths are the answer.
+translated into pointwise prior variation of the PSD.  For a marginal
+likelihood this is not merely good practice: those widths are the answer, which
+is one reason the evidence comparison is deferred (\S\ref{sec:deferred}).
 
 \section{Validation requirements}
 
@@ -405,19 +402,16 @@ entire foreground surface and the instrumental component must be checked.
 
 These conventions are shared by both generators.  They were established on an
 analytic separable-foreground pilot --- a tabulated confusion spectrum times a
-scalar annual envelope applied identically to A/E/T --- which this note no
-longer reports, because it cannot exhibit a per-channel foreground, an
+scalar annual envelope applied identically to A/E/T --- whose results this note
+no longer reports, because it cannot exhibit a per-channel foreground, an
 orbit-derived modulation, or TDI transfer nulls.  That pilot remains available
 in \texttt{time\_domain\_demo.py} and in the repository history.
 
 \subsection{Observation baseline and grid}
 
-The first pilot used \(4{,}194{,}304\) samples at \(\Delta t=1\,\mathrm{s}\),
-\(48.5\) days, with one full annual cycle compressed into that span.  The
-annual harmonics then had the right shape but the wrong time axis, and the
-modulation available to the fit spanned only \(0.90\)--\(1.24\) against
-\(0.25\)--\(1.74\) over a real year.  The runs reported here use a physical
-baseline.
+The observation baseline must be physical.  Compressing one annual cycle into a
+shorter span gives the harmonics the right shape on the wrong time axis, and
+shrinks the modulation range actually available to the fit.
 
 The WDM channel spacing is \(\Delta f = n_t/(2T)\), so the number of channels
 in the analysis band is \(2T(f_{\max}-f_{\min})/n_t\) and the total number of
@@ -442,31 +436,23 @@ itself.  Drawing a coloured series for the \texttt{irfft} convention
 \(S(f_k)=(2\Delta t/n)\lvert X_k\rvert^2\) requires
 \(\mathbb{E}\lvert X_k\rvert^2 = nS/(2\Delta t)\) at interior frequencies,
 shared between the independent real and imaginary parts.  Assigning that full
-variance to \emph{each} part realises twice the requested one-sided PSD.  Both
-components were scaled equally, so component ratios, amplitudes fitted against
-a calibrated template, and every whitening check remained valid; only
-comparisons against an absolute analytic spectrum were affected.  The earlier
-pilot's \(\Delta t=1\,\mathrm{s}\) made the factor exactly unity and hid it
-entirely.  The archives now record a measured end-to-end ratio between the
-realised instrumental power and the analytic injection, which is \(0.9995\)
-and \(1.0001\) for the one- and two-year runs.
+variance to \emph{each} part realises twice the requested one-sided PSD.  A
+\(\Delta t=1\,\mathrm{s}\) grid makes the factor exactly unity and hides the
+error entirely, and scaling both components equally leaves component ratios,
+amplitudes fitted against a calibrated template, and every whitening check
+valid, so only comparisons against an absolute analytic spectrum expose it.
+Every archive therefore records a measured end-to-end ratio between realised and
+injected power, and all reference curves in this note are the \emph{analytic}
+injected spectra rather than a single noisy realisation.
 
-Because that conversion is verified, all reference curves below are the
-\emph{analytic} injected spectra rather than a single noisy realisation or a
-Monte-Carlo template, removing an earlier ambiguity about which reference to
-compare against.
-
-\subsection{Transform leakage}
-
-The injected Galactic series has identically zero power above roughly
-\(10^{-2}\,\mathrm{Hz}\), where the \(\tanh\) factor underflows, so any
-Galactic power measured there is transform leakage from the \(10^5\) times
-larger low-frequency foreground.  With the two WDM edge rows removed it is
-\(\sim10^{-25}\) of the instrumental level at one year with \(n_t=256\), that
-is, absent.  At the much coarser \(n_t=32\) of the old pilot it reaches
-\(3\times10^{-3}\), and without trimming the edge rows a few percent.  The
-parametric model cannot represent leakage at all, so this must be re-measured
-whenever \(n_t\) or the band changes.
+Two further traps belong to any WDM archive.  Power measured where a component
+has identically zero injected power is transform leakage, which grows as \(n_t\)
+coarsens and is dominated by the untrimmed WDM edge rows; it must be re-measured
+whenever \(n_t\) or the band changes, because a parametric model cannot
+represent it.  And the calibration \(K_{c,m}\) enters the data as \(1/K\):
+estimating it from a single white channel gives only \(n_t\) samples per
+frequency, so by Jensen the reciprocal is biased high by roughly \(2/n_t\).
+Accumulate at least a thousand samples per frequency instead.
 
 \section{Anisotropic-response simulation}
 \label{sec:realistic}
@@ -490,49 +476,136 @@ Keplerian orbits, \(S_h\) is the Galactic strain spectrum, and \(N_c\) comes
 from the analytic OMS and test-mass models through the matching TDI transfer
 functions.  Nothing about the modulation is put in by hand.
 
-The resulting dataset (Figure~\ref{fig:realistic}) differs from the analytic
-one in three ways that matter.  The annual envelope spans a factor \(3.30\) and
-A and E are slightly out of phase, because they weight the sky differently.
-The foreground peaks \(13.2\) times above the instrument near \(2\,\mathrm{mHz}\).
-And T is a near-null, carrying \(5.9\times10^{-6}\) of the A-channel
-foreground, which no scalar envelope can reproduce.
+\subsection{Building the dataset}
+\label{sec:generation}
 
-\subsection{Synthesizing a non-separable surface}
+The generator is a chain of five stages.  Figures~\ref{fig:stage-response}
+and~\ref{fig:stage-spectra} show the intermediate product of each one, because
+only the last is visible in the finished archive.
 
-Because Eq.~\eqref{eq:anisotropic} does not factor, the series cannot be made by
-colouring one stationary draw.  It is synthesized segment by segment with a
-square-root-Hann window at 50\% overlap.  That window satisfies
-\(\sin^2+\cos^2=1\), so it is exactly constant-overlap-add in power and the
-realized local variance is the target with no empirical normalization.
-\texttt{metrics.json} records the measured realized/target ratio, which is
-\(0.998\) for the foreground and \(1.002\) for the instrument.
+\paragraph{1. The sky.}  \texttt{signal.Galaxy} integrates a Milky Way mass
+density along each line of sight, giving a received-power map
+\(P(\hat k)=4\pi h_0^2\int\rho(\hat k,l)\,\mathrm{d}l\).  The response code takes
+an \emph{amplitude} map, so the generator uses \(A=\sqrt{P/\sum P}\), normalized
+to unit total power over the sky
+(\Code{realistic_data.py\#L56-L72}{build\_skymap, realistic\_data.py L56-72}).
+The map is computed at \(n_{\rm side}=32\) and coarse-grained in power to
+\(n_{\rm side}=16\), i.e.\ \(3072\) pixels, because the sky integral costs one
+evaluation per pixel and dominates the runtime of the whole generator.  The
+lower limit of the line-of-sight integral must stay strictly positive: the
+integrand divides by distance, and \(l_{\min}=0\) returns an all-NaN map that
+then propagates silently through the square root.
 
-Two effects had to be removed before that check would read correctly, and both
-are worth recording because neither announces itself.
+\paragraph{2. The orbits.}  \texttt{KeplerianOrbits} is written to an HDF5 file
+sampled every \(10^5\,\mathrm{s}\)
+(\Code{realistic_data.py\#L75-L86}{write\_orbits, L75-86}).  The
+light-travel-time interpolator raises rather than extrapolating, so the file
+must cover the synthesis padding at both ends and not merely the observation;
+the observation correspondingly starts one synthesis hop into the file.
 
-First, a single realization's coefficient power is \(\chi^2_1\) about its
-target, and the median of \(\chi^2_1\) is \(0.4549\) of its mean.  Scoring the
-synthesis with a median therefore reports a spurious factor of two; the check
-must use a mean.
+\paragraph{3. The Galactic response.}  \texttt{compute\_tdi\_kernel} integrates
+the single-link responses against \(A(\hat k)^2\) over every pixel, summing both
+polarizations, and applies the second-generation TDI design matrix in the AET
+basis; \(R_c\) is the real diagonal of the result
+(\Code{realistic_data.py\#L104-L106}{response\_grids, L104-106}).  It is
+evaluated on \(128\) logarithmic frequencies and \(65\) times spanning the
+padded year, then interpolated in \(\log f\) and \(t\).  That is affordable
+because \(R_c\) is smooth in both arguments, as
+Figure~\ref{fig:stage-response} shows: the modulation it imprints is essentially
+frequency-independent below the nulls, and monthly in timescale against
+\(1.43\)-day WDM pixels.
 
-Second, the calibration \(K_{c,m}\) enters the data as \(1/K\).  Estimating it
-from a single white channel gives only \(n_t\) samples per frequency, and by
-Jensen the reciprocal is biased high by roughly \(2/n_t\) --- six percent at
-\(n_t=32\).  The generator now accumulates at least \(1024\) samples per
-frequency.  The same bias is present at the \(0.8\%\) level in the analytic
-generator at \(n_t=256\).
+\paragraph{4. The instrument.}  The OMS and test-mass models are pushed through
+the matching AET transfer functions and summed
+(\Code{realistic_data.py\#L108-L113}{L108-113}).  This term needs no sky
+integral but does carry the oscillatory TDI nulls, so it gets \(1024\)
+frequencies rather than \(128\).  The Galactic strain spectrum \(S_h(f)\) is
+analytic and carries the sharp confusion knee, so it is evaluated exactly on the
+fine synthesis grid rather than interpolated
+(\Code{realistic_data.py\#L196-L203}{\_galactic\_raw, L196-203}).
 
-A third trap is upstream: the density-map integral divides by the
-line-of-sight distance and returns an all-NaN map if its lower limit is set to
-zero, which then propagates silently through the square root.
+\paragraph{5. Synthesis.}  Because Eq.~\eqref{eq:anisotropic} does not factor,
+the series cannot be made by colouring one stationary draw.  It is built segment
+by segment with a square-root-Hann window at \(50\%\) overlap
+(\Code{realistic_data.py\#L135-L154}{synthesize, L135-154}).  That window
+satisfies \(\sin^2+\cos^2=1\), so the overlap-add is exactly
+constant-overlap-add in power (Figure~\ref{fig:stage-spectra}, lower right) and
+the realized local variance is the target with no empirical normalization.  The
+hop is four WDM time pixels: overlap-add smooths the spectrum with a kernel of
+width \(1/(2 h\Delta t)\), so a one-pixel hop would smooth by exactly the WDM
+channel width and bias steep spectra by a few percent.  The resulting series is
+WDM-transformed and divided by the calibration of
+Eq.~\eqref{eq:calibration}, giving an archive with the same schema as the
+analytic generator.
 
-Finally, physical TDI spectra are of order \(10^{-40}\), while the inference
-guards its logarithms with an absolute \(10^{-30}\) floor.  Left unnormalized,
-that floor clamps the entire binning pilot flat: its log range collapsed from
-\(17.6\) to \(0.5\) and the adaptive partition became meaningless.  The
-generator therefore divides by a recorded \texttt{psd\_scale}, matching the
-convention of the analytic generator.  The floor itself remains scale
-dependent and is a trap for any future physically-scaled archive.
+The end-to-end check is the measured ratio of realized to target power, recorded
+in \texttt{metrics.json}, and it is \(0.998\) for the foreground and \(1.002\)
+for the instrument.  This must be a mean and not a median: a single
+realization's coefficient power is \(\chi^2_1\) about its target, and the median
+of \(\chi^2_1\) is \(0.4549\) of its mean, so a median reads as a spurious
+factor of two.
+
+One scaling detail is not cosmetic.  Physical TDI spectra here are of order
+\(10^{-43}\), while the inference guards its logarithms with an \emph{absolute}
+\(10^{-30}\) floor.  Left unnormalized that floor clamps the whole surface flat
+--- in the binning pilot the log range collapsed from \(17.6\) to \(0.5\) and
+the adaptive partition became meaningless.  The generator therefore divides by a
+recorded \texttt{psd\_scale} and keeps physical units recoverable.  The floor
+itself remains scale dependent and is a trap for any future physically-scaled
+archive.
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{../results/diagnostics/generation_stage_response.png}{%
+    \includegraphics[width=\linewidth]{../results/diagnostics/generation_stage_response.png}%
+  }{%
+    \fbox{\parbox{0.92\linewidth}{\centering
+      Generate the response-stage figure using the command in the README.
+    }}%
+  }
+  \caption{Stages 1--3 of the generator.  Top left: the amplitude skymap that is
+  integrated over, at the \(n_{\rm side}=16\) resolution actually used.  Top
+  right: the resulting response diagonal \(R_c(f,t_0)\); A and E coincide to
+  plotting accuracy (E dashed), while T is suppressed by five to six orders and
+  carries deeper nulls.  Bottom left: \(R_A(f,t)\) divided by its time mean at
+  each frequency, which is where the annual modulation in the data comes
+  from --- it is nearly frequency-independent below the nulls and moves on a
+  monthly timescale.  Bottom right: the same modulation at \(1\,\mathrm{mHz}\)
+  for the three channels, spanning a factor \(3.3\) with A and E slightly out of
+  phase because they weight the sky differently.}
+  \label{fig:stage-response}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{../results/diagnostics/generation_stage_spectra.png}{%
+    \includegraphics[width=\linewidth]{../results/diagnostics/generation_stage_spectra.png}%
+  }{%
+    \fbox{\parbox{0.92\linewidth}{\centering
+      Generate the spectrum-stage figure using the command in the README.
+    }}%
+  }
+  \caption{Stages 4--5.  Top left: the analytic Galactic strain PSD, whose
+  \(\tanh\) edge underflows above roughly \(0.02\,\mathrm{Hz}\).  Top right: the
+  instrument diagonal \(N_c(f,t_0)\), where the TDI transfer nulls appear as
+  near-zeros several orders deep.  Bottom left: the local target
+  \(S_A=N_A+R_AS_h\) at three times, against the instrument alone; the
+  foreground is the bump below \(4\,\mathrm{mHz}\) and the only part of the
+  spectrum that moves.  Bottom right: the square-root-Hann overlap-add, which
+  sums to unity in power so no empirical renormalization is needed.}
+  \label{fig:stage-spectra}
+\end{figure}
+
+\subsection{What the dataset contains}
+
+The finished archive (Figure~\ref{fig:realistic}) differs from a separable
+analytic foreground in three ways that matter.  The annual envelope spans a
+factor \(3.30\) and A and E are slightly out of phase, because they weight the
+sky differently.  The foreground peaks \(13.2\) times above the instrument near
+\(2\,\mathrm{mHz}\).  And T is a near-null, carrying \(5.9\times10^{-6}\) of the
+A-channel foreground, which no scalar envelope can reproduce.  The one-year run
+used here is \(6{,}311{,}424\) samples at \(\Delta t=5\,\mathrm{s}\) and
+\(n_t=256\), giving \(1.43\)-day time pixels and \(24{,}630\) in-band channels.
 
 \subsection{M0 against the TDI nulls}
 \label{sec:nulls}
@@ -571,8 +644,8 @@ transfer nulls, near-zeros of the response several orders deep and narrow in
 log-frequency, which a smooth tensor-product log-P-spline cannot represent and
 simply interpolates across at the shoulder level.
 
-The analytic instrument spectrum used earlier has structure but no zeros, so
-this failure mode was invisible until the response was computed properly.  It
+An analytic instrument spectrum has structure but no zeros, so this failure mode
+is invisible until the response is computed properly.  It
 is also invisible to the aggregate whitening statistic: the null channels are
 \(0.4\%\) of cells and contribute almost nothing to the mean \(z^2\), while the
 frequency-resolved deviation reaches \(319\sigma\).  Mean \(z^2\) alone is not
@@ -584,10 +657,8 @@ rms of \(0.10\) everywhere, nulls included.
 
 \subsection{Resolution or model class?}
 
-On the analytic pilot, M0's failure at the confusion knee was purely a matter
-of resolution: raising the frequency knots from ten to thirty took the maximum
-log misfit from \(0.657\) to \(0.075\).  The same question can be asked
-here, and the answer is different.
+A smooth-basis misfit is usually a resolution problem, cured by adding knots.
+Here it is not.
 
 \begin{table}[ht]
   \centering
@@ -768,12 +839,9 @@ the useful time variation is confined to the foreground-dominated band.
 \label{sec:deferred}
 
 The M1 component-separation ladder of \S\ref{sec:ladder} and the marginal
-likelihood below are parked while the M0 surface result is consolidated.  Two
-findings from that work are recorded here because they are general and were
-expensive to establish.
-
-\section{Marginal likelihood and model comparison}
-\label{sec:evidence}
+likelihood are parked while the M0 surface result is consolidated.  Earlier
+results for both have been removed from this note rather than carried forward;
+what follows is only what a resumption needs to know.
 
 The evidence is estimated by stepping stone: independent NUTS runs on a
 temperature ladder \(0=\beta_0<\cdots<\beta_K=1\) tempering only the
@@ -783,91 +851,60 @@ likelihood, with
   \log \mathbb{E}_{\beta_k}\!\left[\mathcal{L}^{\,\beta_{k+1}-\beta_k}\right].
   \label{eq:stepping-stone}
 \end{equation}
-Running the same sum with draws from the upper rung gives a reverse estimate
-with the same limit; their discrepancy is the ladder diagnostic used below.
-Since M0's A/E/T fits are independent, its evidence is the sum of three
-separately aggregated log evidences, over the same data M1 sees jointly.  The
-two likelihoods are the same power/count form up to the same data-only
-constant, so those constants cancel in the ratio.  Eq.~\eqref{eq:stepping-stone}
-is
+Running the same sum with draws from the upper rung gives a reverse estimate with
+the same limit, and their discrepancy is the ladder diagnostic.  Since M0's A/E/T
+fits are independent, its evidence is the sum of three separately aggregated log
+evidences over the same data M1 sees jointly, and the shared data-only constant
+of the power/count likelihood cancels in the ratio.
+Eq.~\eqref{eq:stepping-stone} is
 \Code{stepping_stone.py\#L59-L82}{stepping\_stone\_log\_evidence,
 stepping\_stone.py L59-82}, its bootstrap error
 \Code{stepping_stone.py\#L94-L118}{aggregate\_rungs, L94-118}, the channel sum
 \Code{stepping_stone.py\#L121-L131}{combine\_independent\_log\_evidences,
 L121-131}, and the final ratio
-\Code{stepping_stone.py\#L134-L143}{log\_bayes\_factor, L134-143}.  Each rung
-is one \Code{posterior_time_domain.py\#L162-L169}{\texttt{-{}-likelihood-beta}
-run, posterior\_time\_domain.py L162-169}, launched and aggregated by
-\Code{run_evidence_ladder.py}{run\_evidence\_ladder.py} across as many rungs as
-the ladder needs, resumably.
+\Code{stepping_stone.py\#L134-L143}{log\_bayes\_factor, L134-143}.  Each rung is
+one \Code{posterior_time_domain.py\#L164-L171}{\texttt{-{}-likelihood-beta} run,
+posterior\_time\_domain.py L162-169}, launched and aggregated resumably by
+\Code{run_evidence_ladder.py}{run\_evidence\_ladder.py}.
 
-\subsection{The ladder must be geometric}
+Three things about that machinery are worth carrying forward.
 
-A power ladder from the prior fails at its first rung.  With \(\sim2.7\times
-10^{5}\) data cells, a draw from a broad spline prior gives an astronomically
-poor fit, so the prior spread of \(\log\mathcal{L}\) is enormous and the first
-increment is decided by the single most fortunate draw.  For M1 a 31-rung power
-ladder gave a forward--reverse discrepancy of \(1.3\times10^{5}\) nats.
-
-Accuracy requires \(\Delta\beta_k\,\mathrm{sd}_{\beta_k}(\log\mathcal{L})
-\lesssim1\), and the tempered spread falls roughly as \(1/\beta\), so a
-constant \emph{ratio} between rungs controls the increment throughout.  A
-49-rung ladder log-spaced from \(\beta_{\min}=10^{-12}\) to 1 reduced the M1
-discrepancy to \(-3.3\) nats with a bootstrap standard error of \(1.1\), the
-worst single rung contributing \(1.2\).  The \(\beta=0\) endpoint is retained
-so Eq.~\eqref{eq:stepping-stone} still telescopes; its increment is then
-\(-0.02\) nats rather than dominant.  The ladder itself is
+First, the ladder must be \emph{geometric}.  With of order \(10^5\) data cells, a
+draw from a broad spline prior fits astronomically badly, so the prior spread of
+\(\log\mathcal{L}\) is enormous and a power ladder's first increment is decided
+by the single most fortunate draw.  Accuracy needs
+\(\Delta\beta_k\,\mathrm{sd}_{\beta_k}(\log\mathcal{L})\lesssim1\), and the
+tempered spread falls roughly as \(1/\beta\), so a constant \emph{ratio} between
+rungs controls the increment throughout.  The two ladders are
 \Code{stepping_stone.py\#L30-L48}{geometric\_beta\_ladder, stepping\_stone.py
-L30-48}; the power-ladder alternative used for the initial (failed) run is
-\Code{stepping_stone.py\#L19-L27}{beta\_ladder, L19-27}.
+L30-48} and \Code{stepping_stone.py\#L19-L27}{beta\_ladder, L19-27}.
 
-\subsection{Two constants that are priors}
+Second, two estimator configuration constants are secretly priors.  A weak
+precision on the penalty null space and a ridge term guarding the eigen-scale
+against division by zero both enter as \(1/\sqrt{\cdot}\) prior standard
+deviations on \(\log S\); at their defaults they permit \(S\sim e^{\pm1000}\),
+which no reachable \(\beta_{\min}\) can temper from.  They are exposed as fit
+arguments rather than edited into the estimator package so the choice stays
+visible and testable
+(\Code{posterior_time_domain.py\#L283-L287}{posterior\_time\_domain.py,
+L255-267}), and are set so the prior standard deviation on \(\log S\) covers the
+calibrated data range at under one sigma.  This is invisible to every posterior
+in this note, because the data pin those directions immediately.  It is
+nonetheless the marginal likelihood, which is entirely a statement about prior
+volume.
 
-M0's ladder failed for a deeper reason.  The estimator configuration carries a
-weak precision on the penalty null space and a ridge term guarding the
-eigen-scale against division by zero.  Both enter as
-\(1/\sqrt{\cdot}\) prior standard deviations on \(\log S\), and at their
-defaults they permit \(100\) and \(1000\) respectively, so a priori
-\(S\sim e^{\pm1000}\).  Prior draws then reach
-\(\log\mathcal{L}\sim-10^{301}\), and tempering from the prior would need
-\(\beta_{\min}\sim10^{-98}\) merely to tame the largest draw.  The two
-constants are exposed as fit arguments rather than edited into the estimator
-package, so the choice stays visible and testable:
-\Code{posterior_time_domain.py\#L255-L267}{posterior\_time\_domain.py,
-L255-267}.
-
-This is invisible to every posterior in this note, because the data pin those
-directions immediately.  It is nonetheless the marginal likelihood, which is
-entirely a statement about prior volume.  We therefore set both constants so
-that the prior standard deviation on \(\log S\) is \(20\), chosen because the
-calibrated data span \(\log S\) over about \(17\) nats and \(20\) covers that
-at under one sigma.  The posterior is unchanged --- the largest pointwise log
-ratio against the previous configuration is \(3\%\), with a root-mean-square of
-\(0.02\%\), within run-to-run Monte-Carlo noise --- while the prior
-\(\log\mathcal{L}\) improves by \(286\) orders of magnitude, from
-\(-5\times10^{301}\) to \(-1.7\times10^{15}\), bringing \(\beta_{\min}\) to a
-reachable \(10^{-17}\).
-
-\subsection{Status and caveats}
-
-At the time of writing the corrected ladders (90 rungs,
-\(\beta_{\min}=10^{-18}\), for M1 and for each M0 channel) are still running;
-\(\log Z_{M1}=1.00893693\times10^{7}\pm1.1\) is established on the earlier
-ladder.  Two caveats will apply to any reported \(\log B_{10}\).
-
-First, M1 conditions on a fixed smoothing \(\lambda=2\) while M0 integrates
-over its smoothing hyperparameters.  That is not a like-for-like integration:
-M1 incurs no Occam penalty for a value chosen by hand.
-
-Second, and unavoidably, the result is a statement about the priors in
-Eq.~\eqref{eq:priors} and about the \(\log S\) prior width above, none of which
-were selected with a marginal likelihood in mind.  The comparison is also
-strongly shaped by dimension --- M1 has 44 free parameters against M0's
-\(\sim682\) per channel --- so a sensitivity table over the smoothing and over
-the prior widths is a prerequisite for quoting a Bayes factor, not an optional
-refinement.  A held-out predictive score, for instance fitting the first year
-of the two-year run and scoring the second, remains the comparison that does
-not depend on prior volume at all.
+Third, two caveats will apply to any \(\log B_{10}\) eventually reported.  M1
+conditions on a fixed smoothing while M0 integrates over its smoothing
+hyperparameters, so M1 incurs no Occam penalty for a value chosen by hand.  And
+the result is a statement about the priors of Eq.~\eqref{eq:priors} and the
+\(\log S\) prior width above, none of which were selected with a marginal
+likelihood in mind; the comparison is also strongly shaped by dimension, M1
+having a few dozen free parameters against M0's several hundred per channel.  A
+sensitivity table over the smoothing and the prior widths is therefore a
+prerequisite for quoting a Bayes factor, not an optional refinement.  A held-out
+predictive score --- fitting the first year of a two-year run and scoring the
+second --- is the comparison that does not depend on prior volume at all, and is
+the natural continuation of \S\ref{sec:robustness}.
 
 \begin{thebibliography}{9}
 
