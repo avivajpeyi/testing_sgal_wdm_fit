@@ -516,6 +516,7 @@ below \(4\times10^{-4}\,\mathrm{Hz}\) sit at five to six sigma, at the
 low-frequency edge where the binning is finest and the foreground steepest.
 
 \subsection{M0 resolution, not model class}
+\label{sec:knots-not-binning}
 
 M0 initially missed the total spectrum by a factor of two between \(10^{-3}\)
 and \(4\times10^{-3}\,\mathrm{Hz}\), at the confusion knee.  Two candidate
@@ -754,6 +755,44 @@ an adequate goodness-of-fit check on realistic data.
 We verified the failure is M0's and not the generator's: the archived target
 surface agrees with the realized data to a maximum log ratio of \(0.44\) and an
 rms of \(0.10\) everywhere, nulls included.
+
+\subsection{Resolution or model class?}
+
+The earlier knot experiment (\S\ref{sec:knots-not-binning}) found that M0's
+failure at the confusion knee was purely a matter of resolution.  The same
+question can be asked here, and the answer is different.
+
+\begin{table}[ht]
+  \centering
+  \small
+  \caption{M0 against the realized surface for three configurations, channel A.}
+  \label{tab:null-fix}
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    Configuration & rms all & rms \(<2\times10^{-2}\) & max \(\lvert\log\rvert\) & ratio at null \\
+    \midrule
+    30 knots, full band & 1.694 & 0.1285 & 11.85 & \(9.9\times10^{4}\) \\
+    120 knots, full band & 0.664 & 0.1053 & 5.76 & \(2.2\times10^{2}\) \\
+    30 knots, \(f<2\times10^{-2}\) & \textbf{0.1008} & \textbf{0.1008} & \textbf{0.358} & --- \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Quadrupling the frequency knots gains \(2.4\) orders of magnitude at the null
+and more than halves the overall rms, but still leaves the null wrong by a
+factor of \(223\), and the smoothing-precision \(\hat R\) drifts to \(1.044\).
+A confusion knee is steep but finite; a TDI null is a near-\emph{zero}, and no
+smooth basis in \(\log S\) with log-spaced knots represents one without knots
+placed deliberately at it.  This is therefore a model-class limitation, not
+only a resolution one.
+
+Restricting the band is both cheaper and better: it improves the fit
+\emph{inside} the confusion region from rms \(0.1285\) to \(0.1008\) and
+restores exact tail calibration (the fraction of cells with \(z^2>3.84\) moves
+from \(0.0592\) to \(0.0500\)), because the nulls no longer pull on the shared
+spline.  Since the Galactic foreground lies entirely below
+\(2\times10^{-2}\,\mathrm{Hz}\), nothing of interest is lost.  Representing the
+nulls properly would need an explicit parametric factor in the noise model.
 
 \begin{figure}[htbp]
   \centering

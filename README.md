@@ -300,13 +300,26 @@ PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" \
   --model m0 --m0-channel 0 --fmax 2e-2 --n-warmup 500 --n-samples 500
 ```
 
-| M0 on realistic data | rms log (below `2e-2`) | max \|log\| | frac `z^2>3.84` |
-| --- | --- | --- | --- |
-| full band | 0.1285 | 0.515 | 0.0592 |
-| `--fmax 2e-2` | **0.1008** | **0.358** | **0.0500** |
+| M0 run | rms log, all | rms log, `<2e-2` | max \|log\| | ratio at the null |
+| --- | --- | --- | --- | --- |
+| 30 knots, full band | 1.694 | 0.1285 | 11.85 | `98978x` |
+| 120 knots, full band | 0.664 | 0.1053 | 5.76 | `223x` |
+| 30 knots, `--fmax 2e-2` | **0.1008** | **0.1008** | **0.358** | n/a |
 
 Restricting the band improves the fit inside the confusion region and restores
-exact tail calibration, because the nulls no longer pull on the shared spline.
+exact tail calibration (`frac z^2>3.84` goes `0.0592 -> 0.0500`), because the
+nulls no longer pull on the shared spline.
+
+**More knots help but do not solve it.** Quadrupling the frequency knots buys
+2.4 orders of magnitude at the null and halves the overall rms, yet still
+leaves the null `223x` wrong, and `phi_freq` R-hat drifts to `1.044`. This is
+the opposite of the earlier knot result on analytic data, where `10 -> 30`
+knots took the confusion-knee misfit from `0.657` to `0.075` and essentially
+solved it. The difference is that a confusion knee is steep but finite, while a
+TDI null is a near-*zero*: no smooth basis in `log S` with log-spaced knots
+represents it without knots placed deliberately at the null. Band restriction
+is the cheap and effective answer; an explicit parametric null in the noise
+model would be the principled one.
 
 ## Repository and environment
 
