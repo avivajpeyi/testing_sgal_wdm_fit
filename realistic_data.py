@@ -83,7 +83,23 @@ def write_orbits(path: Path, end_time: float, orbits_dt: float = 100_000.0) -> P
         path.unlink()
     size = int(end_time // orbits_dt) + 4
     KeplerianOrbits(t_init=0).write(str(path), dt=orbits_dt, size=size, mode="w")
+    #TODO: we need to change this to "OEMORbits"
     return path
+
+"""
+from lisaorbits import OEMOrbits
+a_day = 24 * 3600 # s
+a_year = 365.25 * a_day # s
+
+orbits_t0 = 2073211130.8175
+orbits_dt = 100000
+# We use a 2 year orbit (to allow for margin)
+orbits_size = int(2 * a_year // orbits_dt) + 1
+orbits_path = os.path.join(BASEDIR, "orbits.h5")
+orbits = OEMOrbits.from_included(
+name="esa-trailing")
+orbits.write(orbits_path, mode='w', dt=orbits_dt, size=orbits_size, t0=orbits_t0)
+"""
 
 
 def response_grids(skymap, orbits_path: Path, times: np.ndarray, *,
