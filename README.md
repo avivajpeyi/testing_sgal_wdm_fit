@@ -87,7 +87,14 @@ posterior_time_domain.py             fit M0 (agnostic total) and M1 (template or
                 +--> plot_realistic_m0_study.py    per-run surface recovery
                 +--> plot_realistic_m0_truth.py    posterior vs injected truth + coverage
                 +--> plot_realistic_m0_seeds.py    across-realization robustness
+        +--> response_spline_study.py      raw vs response-normalized basis, no sampler
+                |
+                +--> plot_response_spline_study.py comparison figure
         +--> run_evidence_ladder.py  -->   stepping_stone.py   (marginal likelihood, log BF)
+
+response_template.py                 known TDI response T_c(t,f) from the orbit file
+                                     (archived by realistic_data.py; divided out by
+                                      realistic_m0_study.py --response-normalize)
 ```
 
 File by file, with links to the current implementation:
@@ -192,6 +199,20 @@ File by file, with links to the current implementation:
   job per rung, skips rungs whose archive already exists, and calls
   `aggregate_rungs` on the result.
 
+* `response_template.py` — the known geometric TDI response `T_c(t, f)`:
+  `tdi_response_power` sums `|M_cj|^2` over the six single links in frequency
+  chunks, `normalized_template` clips its zeros and sets its geometric mean to
+  one, `log_log_curvature`/`flattening_metrics` quantify what dividing by it
+  buys, and the CLI writes a template sidecar for archives generated before it
+  existed. Consumed by `realistic_data.py` (which archives it) and by
+  `realistic_m0_study.py --response-normalize`.
+
+* `response_spline_study.py`, `plot_response_spline_study.py` — the
+  raw-vs-normalized A/B. Maximum likelihood on the same tensor-product basis with
+  no penalty, so the comparison is a property of the basis and needs no sampler;
+  scores with `surface_metrics` from `realistic_m0_study.py` so the numbers are
+  comparable with the posterior study.
+
 * `demo_m1.py`, `robustness_study.py` — retained coefficient-domain studies;
   not part of the active time-domain path, but not dead: `demo_m1.py` supplies
   `_m0_surface`/`fit_m0` to `tests/test_demo_m0.py` and
@@ -200,7 +221,11 @@ File by file, with links to the current implementation:
 
 * Tests live in `tests/`, one file per module exercised:
   `test_model.py`, `test_demo_m0.py`, `test_time_domain_demo.py`,
-  `test_stepping_stone.py`.
+  `test_stepping_stone.py`, `test_realistic_m0_study.py`,
+  `test_response_template.py`, `test_response_spline_study.py`,
+  `test_response_template_physics.py`. The last four need no inference package
+  (the physics one skips itself without `backgrounds` and `lisaorbits`); the
+  others import `tv_pspline_psd`.
 
 ## Realistic anisotropic-response data
 
@@ -235,8 +260,22 @@ The five stages, and where each one lives:
 | 1. sky | amplitude map `A = sqrt(P / sum P)`, `nside 32 -> 16` | `build_skymap` |
 | 2. orbits | Keplerian orbit file covering the *padded* window | `write_orbits` |
 | 3. galactic response | `R_c(f, t)` on 128 log freqs x 65 times, sky-integrated | `response_grids` |
-| 4. instrument | `N_c(f, t)` on 1024 freqs (nulls oscillate) + analytic `S_h(f)` | `response_grids`, `_galactic_raw` |
-| 5. synthesis | overlap-add with a sqrt-Hann window, hop = 4 WDM pixels | `synthesize` |
+| 4. instrument | `N_c(f, t)` analytically on every grid it is asked for | `analytic_noise_diagonal` |
+| 5. response | known geometric factor `T_c(t, f)` on the WDM grid | `response_template.py` |
+| 6. synthesis | overlap-add with a sqrt-Hann window, hop = 4 WDM pixels | `synthesize` |
+
+Stage 4 used to log-interpolate the instrument diagonal from 1024 frequencies.
+Near `0.06 Hz` those are `4e-4 Hz` apart and a TDI null is an order of magnitude
+narrower, so interpolation displaced every null by up to half a grid step;
+`--noise-frequency-mode exact` (the default) evaluates it analytically instead,
+at each segment's own time, and `interp` restores the old behaviour.
+`response_grids` still builds the 1024-frequency grid, which `interp` mode and
+`plot_data_generation.py` use. Note the
+matching limitation of stage 6: a segment is only `2 * segment_pixels` WDM time
+pixels long, so the synthesis cannot realize a notch six decades deep and a few
+channels wide. Inside a null core the data are a synthesis floor rather than the
+injected spectrum, which is why `synthesis_noise_ratio` is measured only where
+the known response is within a factor of two of its own median.
 
 `plot_data_generation.py` draws the intermediate product of each stage — the
 skymap, `R_c(f)`, the time-normalized `R_A(f, t)` that the modulation actually
@@ -368,6 +407,39 @@ values `0.107`, `0.050`, `0.985`, `1.027`, and `0.0351`, with zero divergences
 in both channels. See
 [`docs/REALISTIC_M0_STUDY.md`](docs/REALISTIC_M0_STUDY.md) for the experiment
 matrix, mask sensitivity, commands, and interpretation.
+
+### Splining in units of the known response
+
+The residual above `0.02 Hz` in that study is the spline bending into TDI nulls.
+Those nulls are determined by the orbit file, so `response_template.py` builds
+the geometric factor `T_c(t, f)` they come from, and
+`realistic_m0_study.py --response-normalize` (the default) divides the
+coefficient powers by it, fits the smooth remainder, and multiplies it back
+before scoring. Unlike the null mask this uses no injected truth: only the
+orbits.
+
+Measured on the A-channel one-year surface, the median log-log curvature the
+basis must represent above `20 mHz` falls from `230` to `2.3e-4`, and the
+dynamic range over the band from `3.1e13` to `7.5e6`. Below `3 mHz` nothing
+changes — there are no nulls there. In a sampler-free maximum-likelihood A/B on
+the same basis (`response_spline_study.py`), held-out log-RMSE over the retained
+band improves from `0.0295` for the best raw configuration (`hybrid x 160`
+knots) to `0.0160` for the normalized fit on plain `log x 40` knots, and raw
+log-knot fits below `160` knots are worse than assuming stationarity while every
+normalized fit beats it by `3.3--7.8x`. The posterior path has not yet been
+run, because the sampler package is not in this workspace. See
+[`docs/RESPONSE_NORMALIZED_SPLINE.md`](docs/RESPONSE_NORMALIZED_SPLINE.md).
+
+```bash
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" sgal_fit/response_spline_study.py \
+  --data sgal_fit/results/realistic_1yr/time_domain_arrays.npz \
+  --output-dir sgal_fit/results/response_spline_study/a_1yr \
+  --knot-counts 20 40 80 160 --strategies log hybrid --knots-time 8
+
+PYTHONPATH="$SGAL_PATH" "$SGAL_PYTHON" sgal_fit/plot_response_spline_study.py \
+  --run-dir sgal_fit/results/response_spline_study/a_1yr \
+  --output sgal_fit/results/response_spline_study/response_spline_comparison.png
+```
 
 ## Repository and environment
 
@@ -824,6 +896,9 @@ binning; `--m0-knots-time` and `--m0-knots-freq` reproduce the old settings.
   pinned TVPsplinePSD history and units/calibration conventions.
 * [`docs/INVESTIGATION_PLAN.md`](docs/INVESTIGATION_PLAN.md): broader study ladder and
   original design context.
+* [`docs/RESPONSE_NORMALIZED_SPLINE.md`](docs/RESPONSE_NORMALIZED_SPLINE.md): dividing
+  by the known TDI response before splining — curvature and held-out error tables,
+  and the generator fix it required.
 
 ## Results and provenance
 

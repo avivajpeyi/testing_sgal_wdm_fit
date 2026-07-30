@@ -16,13 +16,6 @@ from pathlib import Path
 import numpy as np
 from wdm_transform import TimeSeries
 
-from tv_pspline_psd.datasets.lisa_tdi import (
-    digman_cornish_power_modulation,
-    lisa_galactic_confusion_psd,
-    lisa_instrument_psd,
-)
-
-
 CHANNELS = ("A", "E", "T")
 FREQUENCY_BAND = (1.0e-4, 1.0e-1)
 NOISE_SCALES = np.array((1.0, 1.25, 0.75))
@@ -57,7 +50,18 @@ def injection(n: int, dt: float, years: float):
     Both PSDs are divided by the median of their sum so the WDM coefficients are
     O(1); ``scale`` is returned so a parametric model can be expressed in the
     same units.
+
+    The spectra come from ``tv_pspline_psd``, imported here rather than at module
+    scope so that ``realistic_data.py`` -- which reuses only the band, channel
+    names, and Gaussian draw below -- and the response-normalized study can run
+    without the inference package installed.
     """
+    from tv_pspline_psd.datasets.lisa_tdi import (
+        digman_cornish_power_modulation,
+        lisa_galactic_confusion_psd,
+        lisa_instrument_psd,
+    )
+
     frequencies = np.fft.rfftfreq(n, dt)
     key = tobs_key(years)
     safe = np.maximum(frequencies, 1.0e-6)

@@ -1,5 +1,12 @@
 # Realistic M0 surface-recovery study
 
+> **Follow-up.** The "above `0.02 Hz` the intervals are too narrow" finding below
+> is the spline bending into TDI nulls that the orbit file already determines.
+> [`RESPONSE_NORMALIZED_SPLINE.md`](RESPONSE_NORMALIZED_SPLINE.md) divides them
+> out before fitting and multiplies them back afterwards, which removes that
+> residual as a *basis* limitation; the posterior numbers in this file have not
+> yet been recomputed under it.
+
 ## Question
 
 Can the tensor-product log-P-spline describe the time-varying total PSD surface

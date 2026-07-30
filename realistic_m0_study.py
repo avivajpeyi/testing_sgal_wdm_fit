@@ -14,6 +14,15 @@ The script can also hold out regularly spaced WDM time rows.  Posterior
 surfaces are reconstructed on the complete time/frequency grid, allowing a
 direct comparison with both the injected surface and an oracle stationary
 surface on time rows that did not enter the likelihood.
+
+With ``--response-normalize`` (the default) the spline is not asked to describe
+the surface itself.  The coefficient powers are divided by the known geometric
+response ``T_c(t, f)`` of ``response_template.py``, the spline describes the
+smooth remainder, and the fitted surface is multiplied back before any metric is
+computed -- so every number below is still a statement about the physical
+surface.  The response is the only part of the surface with cusps in it, and it
+is known from the orbit file, so this removes six orders of magnitude of
+log-log curvature above ``20 mHz`` from what the basis has to represent.
 """
 
 from __future__ import annotations
@@ -22,20 +31,8 @@ import argparse
 import json
 from pathlib import Path
 
-import jax
-
-jax.config.update("jax_enable_x64", True)
-import numpy as np  # noqa: E402
-from scipy.ndimage import binary_dilation, median_filter  # noqa: E402
-
-from tv_pspline_psd.config import PSplineConfig  # noqa: E402
-from tv_pspline_psd.diagnostics import summarize_mcmc_diagnostics  # noqa: E402
-from tv_pspline_psd.inference import (  # noqa: E402
-    adaptive_frequency_bin_starts,
-    fit_log_pspline_surface,
-    reconstruct_eig_coeff_samples,
-)
-from tv_pspline_psd.splines import evaluate_bspline_basis  # noqa: E402
+import numpy as np
+from scipy.ndimage import binary_dilation, median_filter
 
 
 TIME_KEEP = slice(2, -2)
@@ -139,12 +136,46 @@ def hybrid_frequency_knots(
     return knots
 
 
+def response_normalizer(data, channel: int, data_path: Path | None = None) -> np.ndarray:
+    """Known response template for one channel, on the study's trimmed grid.
+
+    ``realistic_data.py`` archives it.  Archives generated before it did are
+    upgraded with ``response_template.py --data ... --orbits ...``, which writes
+    a ``response_template.npz`` sidecar beside the archive rather than rewriting
+    it; that sidecar is picked up here, after checking that it was built on the
+    same frequency grid.
+    """
+
+    source = data
+    if "response_template" not in data:
+        sidecar = None if data_path is None else data_path.with_name("response_template.npz")
+        if sidecar is None or not sidecar.exists():
+            raise ValueError(
+                "archive has no 'response_template' and no response_template.npz "
+                "sidecar beside it; regenerate with realistic_data.py, build a "
+                "sidecar with response_template.py, or pass "
+                "--no-response-normalize to fit the surface directly"
+            )
+        source = np.load(sidecar)
+        if not np.allclose(np.asarray(source["frequency_hz"], dtype=float),
+                           np.asarray(data["frequency_hz"], dtype=float)):
+            raise ValueError(f"{sidecar} was built on a different frequency grid")
+    template = np.asarray(source["response_template"], dtype=float)[
+        channel, TIME_KEEP, FREQUENCY_KEEP
+    ]
+    if np.any(~np.isfinite(template)) or np.any(template <= 0):
+        raise ValueError("response template must be finite and strictly positive")
+    return template
+
+
 def reconstruct_log_surface(
     fit: dict[str, object],
     time_coordinate: np.ndarray,
     frequency_hz: np.ndarray,
 ) -> np.ndarray:
     """Evaluate the posterior geometric-mean log surface on a requested grid."""
+
+    from tv_pspline_psd.splines import evaluate_bspline_basis
 
     config = fit["config"]
     time_basis = evaluate_bspline_basis(
@@ -175,6 +206,9 @@ def log_surface_quantiles(
     fit in memory on a year-long WDM grid, and thinned to ``max_draws`` because
     the quantiles of a smooth surface are stable long before the chains are.
     """
+
+    from tv_pspline_psd.inference import reconstruct_eig_coeff_samples
+    from tv_pspline_psd.splines import evaluate_bspline_basis
 
     config = fit["config"]
     eig = reconstruct_eig_coeff_samples(fit["samples"], fit["whitened"], config)
@@ -379,8 +413,20 @@ def run(
     holdout_stride: int = 5,
     adaptive_max_log_range: float = 0.08,
     adaptive_max_bin: int = 128,
+    response_normalize: bool = True,
 ) -> dict[str, object]:
     """Fit one controlled M0 experiment and persist predictions and metrics."""
+
+    import jax
+
+    jax.config.update("jax_enable_x64", True)
+
+    from tv_pspline_psd.config import PSplineConfig
+    from tv_pspline_psd.diagnostics import summarize_mcmc_diagnostics
+    from tv_pspline_psd.inference import (
+        adaptive_frequency_bin_starts,
+        fit_log_pspline_surface,
+    )
 
     data = np.load(data_path)
     frequency = np.asarray(data["frequency_hz"], dtype=float)[FREQUENCY_KEEP]
@@ -393,6 +439,9 @@ def run(
         channel, TIME_KEEP, FREQUENCY_KEEP
     ]
     target = noise_target + galactic_target
+    template = (
+        response_normalizer(data, channel, data_path) if response_normalize else None
+    )
 
     excluded_frequency, minimum_response_ratio = response_null_frequency_mask(
         noise_target,
@@ -411,8 +460,13 @@ def run(
         time_seconds.max() - time_seconds.min()
     )
 
-    fit_power = power[training_time][:, retained_frequency]
-    fit_target = target[training_time][:, retained_frequency]
+    # Everything the sampler sees is in units of the known response.  Both the
+    # data and the surface that selects the frequency bins are divided by it, so
+    # a bin's constant-variance assumption holds where the response varies fast;
+    # the fitted surface is multiplied back below.
+    fit_scale = 1.0 if template is None else template[training_time][:, retained_frequency]
+    fit_power = power[training_time][:, retained_frequency] / fit_scale
+    fit_target = target[training_time][:, retained_frequency] / fit_scale
     fit_frequency = frequency[retained_frequency]
     bin_starts = adaptive_frequency_bin_starts(
         np.log(np.maximum(fit_target, np.finfo(float).tiny)),
@@ -464,9 +518,15 @@ def run(
             "max_bin": adaptive_max_bin,
         },
     )
-    log_surface = reconstruct_log_surface(fit, time_coordinate, frequency)
+    # Undo the normalization: log T is a fixed offset on the log surface, so it
+    # shifts the posterior mean and both quantiles by the same known amount.
+    # Every metric below therefore scores the physical surface.
+    log_offset = 0.0 if template is None else np.log(template)
+    log_surface = reconstruct_log_surface(fit, time_coordinate, frequency) + log_offset
     fitted_surface = np.exp(log_surface)
     log_lower, log_upper = log_surface_quantiles(fit, time_coordinate, frequency)
+    log_lower = log_lower + log_offset
+    log_upper = log_upper + log_offset
     metrics = surface_metrics(
         fitted_surface,
         target,
@@ -506,6 +566,7 @@ def run(
             "excluded_frequency_count": int(np.sum(excluded_frequency)),
             "excluded_frequency_fraction": float(np.mean(excluded_frequency)),
             "holdout_stride": holdout_stride,
+            "response_normalize": bool(response_normalize),
             "adaptive_frequency_bins": int(bin_starts.size),
             "nuts_runtime_seconds": float(fit["nuts_runtime_s"]),
             "divergences": diagnostics["divergences"],
@@ -533,6 +594,7 @@ def run(
         training_time=training_time,
         evaluation_time=evaluation_time,
         retained_frequency=retained_frequency,
+        response_template=np.ones_like(power) if template is None else template,
         bin_starts=bin_starts,
         knots_time_physical=fit["knots_time_physical"],
         knots_frequency_physical=fit["knots_freq_physical"],
@@ -565,6 +627,12 @@ if __name__ == "__main__":
     parser.add_argument("--holdout-stride", type=int, default=5)
     parser.add_argument("--adaptive-max-log-range", type=float, default=0.08)
     parser.add_argument("--adaptive-max-bin", type=int, default=128)
+    parser.add_argument("--response-normalize", dest="response_normalize",
+                        action="store_true", default=True,
+                        help="fit the surface in units of the known TDI response (default)")
+    parser.add_argument("--no-response-normalize", dest="response_normalize",
+                        action="store_false",
+                        help="fit the surface directly, as before")
     args = parser.parse_args()
     print(
         json.dumps(
@@ -587,6 +655,7 @@ if __name__ == "__main__":
                 holdout_stride=args.holdout_stride,
                 adaptive_max_log_range=args.adaptive_max_log_range,
                 adaptive_max_bin=args.adaptive_max_bin,
+                response_normalize=args.response_normalize,
             ),
             indent=2,
         )
